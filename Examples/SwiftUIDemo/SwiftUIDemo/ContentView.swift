@@ -26,16 +26,18 @@ struct ContentView: View {
     init() {
         UINavigationBar.appearance().largeTitleTextAttributes = [
             .foregroundColor: UIColor.white,
-            .font: UIFont.systemFont(ofSize: 35, weight: UIFont.Weight.thin)]
+            .font: UIFont.systemFont(ofSize: 35, weight: UIFont.Weight.thin),
+        ]
         UINavigationBar.appearance().titleTextAttributes = [
-            .font: UIFont.systemFont(ofSize: 20, weight: UIFont.Weight.thin)]
+            .font: UIFont.systemFont(ofSize: 20, weight: UIFont.Weight.thin)
+        ]
     }
-    
+
     var body: some View {
         NavigationView {
             ZStack {
                 Color("DemoBlue")
-                .edgesIgnoringSafeArea(.all)
+                    .edgesIgnoringSafeArea(.all)
                 VStack {
                     SGView()
                 }
@@ -48,9 +50,8 @@ struct ContentView: View {
 }
 
 struct ContentView_Previews: PreviewProvider {
-    
+
     static var previews: some View {
         ContentView()
     }
 }
-

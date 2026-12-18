@@ -26,9 +26,9 @@ struct DemoHeaderView: View {
     var mainText: String
     /// See `DemoContentView.textScale`.
     var textScale: CGFloat = 1.0
-    
+
     var body: some View {
-        
+
         VStack() {
             Spacer()
             HStack() {

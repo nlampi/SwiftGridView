@@ -22,28 +22,28 @@
 import Foundation
 
 class Country {
-    var name:String = ""
-    var capital:String = ""
-    var continent:String = ""
-    var currency:String = ""
-    var phone:String = ""
-    var tld:String = ""
-    var population:Int = -1
-    var area:Float = -1
-    
-    init(dictionary:[String:Any]) {
+    var name: String = ""
+    var capital: String = ""
+    var continent: String = ""
+    var currency: String = ""
+    var phone: String = ""
+    var tld: String = ""
+    var population: Int = -1
+    var area: Float = -1
+
+    init(dictionary: [String: Any]) {
         self.name = dictionary["name"] as! String
         self.capital = dictionary["capital"] as! String
         self.continent = dictionary["continent"] as! String
         self.currency = dictionary["currency"] as! String
         self.phone = dictionary["phone"] as! String
         self.tld = dictionary["tld"] as! String
-        
+
         let argPopulation = dictionary["population"] as! String
         if argPopulation != "" {
             self.population = Int(argPopulation)!
         }
-        
+
         let argArea = dictionary["area"] as! String
         if argArea != "" {
             self.area = Float(argArea)!
