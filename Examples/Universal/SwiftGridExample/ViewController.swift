@@ -45,6 +45,7 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
 
     private var zoomLabel: UILabel!
     private var axisControl: UISegmentedControl!
+    private var pinningControl: UISegmentedControl!
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -139,7 +140,22 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
         axisCaption.font = UIFont.preferredFont(forTextStyle: .caption1)
         axisCaption.textColor = UIColor.secondaryLabel
 
-        let axisStack = UIStackView(arrangedSubviews: [axisCaption, self.axisControl])
+        // What stays pinned while scrolling vertically: the grid header, the
+        // grid footer, both (the default) or neither.
+        self.pinningControl = UISegmentedControl(items: ["Both", "Header", "Footer", "Neither"])
+        self.pinningControl.translatesAutoresizingMaskIntoConstraints = false
+        self.pinningControl.selectedSegmentIndex = 0
+        self.pinningControl.backgroundColor = UIColor.systemBackground
+        self.pinningControl.addTarget(self, action: #selector(didChangePinning(_:)), for: .valueChanged)
+
+        let pinningCaption = UILabel()
+        pinningCaption.translatesAutoresizingMaskIntoConstraints = false
+        pinningCaption.text = "Pinned while scrolling"
+        pinningCaption.textAlignment = .center
+        pinningCaption.font = UIFont.preferredFont(forTextStyle: .caption1)
+        pinningCaption.textColor = UIColor.secondaryLabel
+
+        let axisStack = UIStackView(arrangedSubviews: [axisCaption, self.axisControl, pinningCaption, self.pinningControl])
         axisStack.translatesAutoresizingMaskIntoConstraints = false
         axisStack.axis = .vertical
         axisStack.spacing = 6
@@ -170,6 +186,13 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
             // home indicator.
             axisPanel.bottomAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.bottomAnchor, constant: -36),
         ])
+    }
+
+    @objc private func didChangePinning(_ sender: UISegmentedControl) {
+        let index = sender.selectedSegmentIndex
+
+        self.dataGridView.stickyGridHeader = index == 0 || index == 1
+        self.dataGridView.stickyGridFooter = index == 0 || index == 2
     }
 
     @objc private func didChangeZoomAxis(_ sender: UISegmentedControl) {

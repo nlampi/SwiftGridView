@@ -64,6 +64,14 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
         collectionView.backgroundColor = backgroundColor
         collectionView.allowsMultipleSelection = true
 
+        // Reloads, zooms and invalidations all pass through the layout, so it is
+        // the one place that knows the content height may have changed.
+        sgCollectionViewLayout.contentSizeMayHaveChanged = { [weak self] in
+            if self?.sizesToFitContentHeight == true {
+                self?.invalidateIntrinsicContentSize()
+            }
+        }
+
         addSubview(collectionView)
     }
 
@@ -244,6 +252,82 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
         get {
             return sgCollectionViewLayout.stickySectionHeaders
         }
+    }
+
+    /**
+     Determines whether the grid header, grouped headers included, stays pinned to the top while scrolling vertically
+     or scrolls off screen with the content. The default value is true.
+
+     When it scrolls away, sticky section headers and frozen rows pin to the top of the grid in its place.
+     */
+    open var stickyGridHeader: Bool {
+        set(stickyGridHeader) {
+            sgCollectionViewLayout.stickyGridHeader = stickyGridHeader
+            sgCollectionViewLayout.invalidateLayout()
+        }
+        get {
+            return sgCollectionViewLayout.stickyGridHeader
+        }
+    }
+
+    /**
+     Determines whether the grid footer stays pinned to the bottom while scrolling vertically, or sits after the last
+     section and scrolls into view with the content. The default value is true.
+     */
+    open var stickyGridFooter: Bool {
+        set(stickyGridFooter) {
+            sgCollectionViewLayout.stickyGridFooter = stickyGridFooter
+            sgCollectionViewLayout.invalidateLayout()
+        }
+        get {
+            return sgCollectionViewLayout.stickyGridFooter
+        }
+    }
+
+    /**
+     When true, the grid reports the height of its content, from the grid header to the grid footer, as its
+     `intrinsicContentSize` and from `sizeThatFits(_:)`, and grows or shrinks to match as rows are added or removed
+     and as the zoom changes. The default value is false, leaving the grid's height to its frame or constraints.
+
+     Use it to show every row and scroll horizontally only, for example inside a table cell or a vertical scroll view.
+     The grid's width is unaffected. Constraints that fix the grid's height take precedence over its intrinsic height,
+     in which case it scrolls vertically as usual.
+
+     Every row is then on screen as far as the grid can tell, so it creates a cell for every row in the columns it
+     shows rather than reusing a screenful. Keep it to grids of modest size.
+     */
+    open var sizesToFitContentHeight: Bool = false {
+        didSet {
+            if sizesToFitContentHeight != oldValue {
+                invalidateIntrinsicContentSize()
+            }
+        }
+    }
+
+    open override var intrinsicContentSize: CGSize {
+        guard let height = fittingContentHeight else {
+            return super.intrinsicContentSize
+        }
+
+        return CGSize(width: UIView.noIntrinsicMetric, height: height)
+    }
+
+    open override func sizeThatFits(_ size: CGSize) -> CGSize {
+        guard let height = fittingContentHeight else {
+            return super.sizeThatFits(size)
+        }
+
+        return CGSize(width: size.width, height: height)
+    }
+
+    /// The content height reported while `sizesToFitContentHeight` is on, or nil
+    /// when it is off or the grid has nothing to measure yet.
+    fileprivate var fittingContentHeight: CGFloat? {
+        guard sizesToFitContentHeight, dataSource != nil, delegate != nil else {
+            return nil
+        }
+
+        return sgCollectionViewLayout.collectionViewContentSize.height
     }
 
     /// default NO. if YES and bounces is YES, even if content is smaller than bounds, allow drag vertically
@@ -452,6 +536,12 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
         selectedFooters = NSMutableDictionary()
 
         sgCollectionViewLayout.resetCachedParameters(resetSize)
+
+        if !resetSize {
+            // The cached size survives so the zoom can, but the row counts and
+            // heights it was built from may not have: rebuild it at this zoom.
+            sgCollectionViewLayout.recalculateLayoutSize()
+        }
 
         collectionView.reloadData()
 
