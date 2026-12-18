@@ -234,9 +234,8 @@ open class SwiftGridReusableView: UICollectionReusableView {
 
     // MARK: - Cell Reuse
 
-    /// Called before instance is returned from the reuse queue.
-    /// Subclasses must call super.
     /// Internal to SwiftGridView: insets the content view as the layout asks.
+    /// Subclasses that override it must call super.
     open override func apply(_ layoutAttributes: UICollectionViewLayoutAttributes) {
         super.apply(layoutAttributes)
 
@@ -248,6 +247,8 @@ open class SwiftGridReusableView: UICollectionReusableView {
         }
     }
 
+    /// Called before instance is returned from the reuse queue.
+    /// Subclasses must call super.
     open override func prepareForReuse() {
         super.prepareForReuse()
 

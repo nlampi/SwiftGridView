@@ -922,25 +922,22 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
     }
 
     /**
-     Scroll to the cell at the provided indexPath. If the cell scroll posiition would not fit without pushing the grid outside of its normal scroll bounds, the position wil be the closest compatible
+     Scroll to the cell at the provided indexPath. If the cell scroll position would not fit without pushing the grid outside of its normal scroll bounds, the position will be the closest compatible
      - Parameter indexPath: IndexPath of the cell to scroll to
      - Parameter scrollPosition: Position to use when scrolling.
      - Parameter animated: Whether to animate the scroll action
      */
     open func scrollToCellAtIndexPath(_ indexPath: IndexPath, atScrollPosition scrollPosition: UICollectionView.ScrollPosition, animated: Bool) {
         let convertedPath = reverseIndexPathConversion(indexPath)
-        var absolutePostion = sgCollectionViewLayout.rectForItem(at: convertedPath, atScrollPosition: scrollPosition)
+        let position = sgCollectionViewLayout.rectForItem(at: convertedPath, atScrollPosition: scrollPosition).origin
 
-        // Adjust offset to not overflow content area based on viewsize
-        if sgCollectionViewLayout.collectionViewContentSize.height - absolutePostion.origin.y < collectionView.frame.size.height {
-            absolutePostion.origin.y = sgCollectionViewLayout.collectionViewContentSize.height - collectionView.frame.size.height
+        // The position is where the top left of the visible area should be.
+        // That area starts inside the inset, so the offset is that much less,
+        // and it is kept to the content, inset included, at both ends.
+        let inset = collectionView.adjustedContentInset
+        let target = CGPoint(x: position.x - inset.left, y: position.y - inset.top)
 
-            if absolutePostion.origin.y < 0 {
-                absolutePostion.origin.y = 0
-            }
-        }
-
-        collectionView.setContentOffset(absolutePostion.origin, animated: animated)
+        collectionView.setContentOffset(boundedContentOffset(target, clampingX: true, clampingY: true), animated: animated)
     }
 
     /// Manually set the content offset for the gridview

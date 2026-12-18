@@ -229,6 +229,44 @@ import UIKit
         #expect((second.copy() as? SwiftGridLayoutAttributes)?.contentInsets.left == 44)
     }
 
+    // MARK: Scrolling to a cell
+
+    /// The cell lands just below the top inset and whatever is pinned there.
+    @Test func scrollingToACellClearsTheTopInset() {
+        let fixture = makeGrid()
+        fixture.grid.scrollToCellAtIndexPath(IndexPath(forSGRow: 10, atColumn: 0, inSection: 0), atScrollPosition: .top, animated: false)
+        fixture.grid.layoutIfNeeded()
+
+        let pinned = fixture.delegate.gridHeaderHeight + fixture.delegate.sectionHeaderHeight
+        let visibleTop = fixture.contentOffset.y + Self.inset.top
+
+        #expect(fixture.frame(ofItem: 10 * fixture.dataSource.columns).minY - visibleTop == pinned)
+    }
+
+    /// Near the end, the content stops at the bottom inset; short content stays
+    /// below the top inset.
+    @Test func scrollingToACellStaysWithinTheInsets() {
+        let fixture = makeGrid()
+        fixture.grid.scrollToCellAtIndexPath(IndexPath(forSGRow: 39, atColumn: 0, inSection: 1), atScrollPosition: .top, animated: false)
+
+        #expect(fixture.contentOffset.y == fixture.maxOffsetY)
+
+        let short = makeGrid(rowCounts: [2])
+        short.grid.scrollToCellAtIndexPath(IndexPath(forSGRow: 1, atColumn: 0, inSection: 0), atScrollPosition: .top, animated: false)
+
+        #expect(short.contentOffset.y == -Self.inset.top)
+    }
+
+    /// Sideways, the cell lands at the left inset, and a column near the end
+    /// stops the content at the right inset rather than scrolling past it.
+    @Test(arguments: [(5, 480 - 44), (7, 780 + 44 - 320)] as [(Int, CGFloat)])
+    func scrollingToAColumnStaysWithinTheSideInsets(column: Int, offsetX: CGFloat) {
+        let fixture = makeGrid()
+        fixture.grid.scrollToCellAtIndexPath(IndexPath(forSGRow: 0, atColumn: column, inSection: 0), atScrollPosition: .left, animated: false)
+
+        #expect(fixture.contentOffset.x == offsetX)
+    }
+
     // MARK: Reloading
 
     @Test func reloadingShortContentKeepsItBelowTheTopInset() {
