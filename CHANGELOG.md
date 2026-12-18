@@ -13,6 +13,7 @@ Reliable hit-testing and geometry ([#41](https://github.com/nlampi/SwiftGridView
 - `indexPathForItem(at:)` returns nil after scrolling ([#41](https://github.com/nlampi/SwiftGridView/issues/41)). The layout looked for rows starting at the scroll position rather than at the area it was asked about, so anything above the visible rows went missing. The grid now works out the answer from its own layout, so any point in the content can be looked up, visible or not.
 - `indexPathForItem(at:)` returns nil where a header or footer covers the point, rather than the cell underneath it, and finds frozen rows and columns where they are pinned.
 - Frozen rows of differing heights stop at the end of their section. The stopping point was worked out from the height of each frozen row in turn, so rows taller or shorter than the others overlapped or left a gap.
+- Grouped headers span exactly the column headers beneath them at every zoom. Their width was totalled and rounded separately from the columns', leaving a point-wide gap before the next header at some zoom levels, and a grouping that starts in a frozen column used unzoomed widths for its edges.
 - An area to the left of the visible columns could be reported empty when frozen columns are pinned, because a pinned column beyond it ended the search along a row early.
 
 ### Changed

@@ -33,6 +33,7 @@ final class SGMockGeometryDataSource: SwiftGridViewDataSource {
     let columns: Int = 8
     var frozenColumns: Int = 0
     var frozenRowsPerSection: Int = 0
+    var columnGroupings: [[Int]] = []
 
     func numberOfSectionsInDataGridView(_ dataGridView: SwiftGridView) -> Int {
 
@@ -57,6 +58,17 @@ final class SGMockGeometryDataSource: SwiftGridViewDataSource {
     func dataGridView(_ dataGridView: SwiftGridView, numberOfFrozenRowsInSection section: Int) -> Int {
 
         return self.frozenRowsPerSection
+    }
+
+    func columnGroupingsForDataGridView(_ dataGridView: SwiftGridView) -> [[Int]] {
+
+        return self.columnGroupings
+    }
+
+    func dataGridView(_ dataGridView: SwiftGridView, groupedHeaderViewFor columnGrouping: [Int], at index: Int) -> SwiftGridReusableView {
+
+        return dataGridView.dequeueReusableSupplementaryViewOfKind(
+            SwiftGridElementKindGroupedHeader, withReuseIdentifier: SwiftGridReusableView.reuseIdentifier(), atColumn: index)
     }
 
     func dataGridView(_ dataGridView: SwiftGridView, cellAtIndexPath indexPath: IndexPath) -> SwiftGridCell {
@@ -99,10 +111,12 @@ final class SGMockGeometryDelegate: SwiftGridViewDelegate {
     var sectionHeaderHeight: CGFloat = 25
     var sectionFooterHeight: CGFloat = 20
 
-    /// 80, 100, 120, 80, 100, ...
+    /// Widths repeated across the columns: 80, 100, 120, 80, 100, ... by default.
+    var columnWidthPattern: [CGFloat] = [80, 100, 120]
+
     func columnWidth(_ column: Int) -> CGFloat {
 
-        return 80 + CGFloat(column % 3) * 20
+        return self.columnWidthPattern[column % self.columnWidthPattern.count]
     }
 
     /// 40, 50, 60, 40, 50, ...
