@@ -27,9 +27,15 @@ public enum SwiftGridSpan: Sendable {
     /// One view per column, each as wide as its column. This is the default.
     case perColumn
 
-    /// A single view as wide as the visible area. It stays in place while the
+    /// A single view across the columns on screen. It stays in place while the
     /// grid scrolls sideways, so it suits a title, a summary or an image that
     /// would read poorly cut up by columns. The data source is asked for it,
     /// and reports it, at column 0.
+    ///
+    /// Where the grid runs under a side inset, such as edge to edge on a phone
+    /// in landscape, the view reaches under it just as the rows do, and its
+    /// `contentView` is inset to keep clear of it. A view that lays out
+    /// subviews of its own, such as one built in a nib, reads
+    /// `SwiftGridReusableView.contentInsets` to do the same.
     case fullWidth
 }
