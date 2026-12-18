@@ -613,7 +613,8 @@ class SwiftGridLayout: UICollectionViewLayout {
 
         if self.stickyGridFooter {
             // At the bottom of the visible area, or of the content if that ends sooner.
-            yOffset = min(self.collectionView!.frame.size.height, self.sgLayoutSize.height) + self.collectionView!.contentOffset.y
+            let visibleRect = self.unobscuredVisibleRect
+            yOffset = min(visibleRect.height, self.sgLayoutSize.height) + visibleRect.minY
         }
 
         // FIXME: Seems to be off by a pixel at times
@@ -642,7 +643,7 @@ class SwiftGridLayout: UICollectionViewLayout {
             yOffset += self.heightOfSectionAtIndexPath(sectionPath)
         }
 
-        let contentOffset = self.collectionView!.contentOffset.y + self.pinnedGridHeaderHeight
+        let contentOffset = self.unobscuredVisibleRect.minY + self.pinnedGridHeaderHeight
         if (self.stickySectionHeaders && contentOffset > yOffset) {
             let sectionHeight = self.heightOfSectionAtIndexPath(indexPath)
 
@@ -698,9 +699,19 @@ class SwiftGridLayout: UICollectionViewLayout {
             return (self.horizontalOffsetAtIndexPath(indexPath, atColumn: indexPath.item), self.zoomModifiedWidth(width))
         }
 
+        let visibleRect = self.unobscuredVisibleRect
+
+        return (max(visibleRect.minX, 0), min(visibleRect.width, self.sgLayoutSize.width))
+    }
+
+    /// The visible area, in content coordinates, less the collection view's
+    /// adjusted content inset: what a navigation bar, a toolbar or the safe
+    /// area leave clear. Pinned elements keep to it. With no inset it is the
+    /// collection view's bounds.
+    var unobscuredVisibleRect: CGRect {
         let collectionView = self.collectionView!
 
-        return (max(collectionView.contentOffset.x, 0), min(collectionView.bounds.width, self.sgLayoutSize.width))
+        return collectionView.bounds.inset(by: collectionView.adjustedContentInset)
     }
 
     func numberOfColumns() -> Int {
@@ -743,8 +754,10 @@ class SwiftGridLayout: UICollectionViewLayout {
 
         // Frozen Columns
         if (column < self.frozenColumnsCount) {
-            if (self.collectionView!.contentOffset.x > 0) {
-                offset += self.collectionView!.contentOffset.x
+            let visibleMinX = self.unobscuredVisibleRect.minX
+
+            if (visibleMinX > 0) {
+                offset += visibleMinX
             }
         }
 
@@ -790,7 +803,7 @@ class SwiftGridLayout: UICollectionViewLayout {
     /// otherwise at the top of the content.
     var gridHeaderOffset: CGFloat {
 
-        return self.stickyGridHeader ? max(self.collectionView!.contentOffset.y, 0) : 0
+        return self.stickyGridHeader ? max(self.unobscuredVisibleRect.minY, 0) : 0
     }
 
     /// Height of the grid header pinned over the top of the visible area, under
@@ -812,7 +825,7 @@ class SwiftGridLayout: UICollectionViewLayout {
         if rowNumber < frozenRowCount {
             /// If sticky headers are disabled, don't offset for their height
             let sectionHeaderOffset = self.stickySectionHeaders ? sectionHeaderHeight : 0.0
-            let contentOffset = self.collectionView!.contentOffset.y + self.pinnedGridHeaderHeight + sectionHeaderOffset + rowOffset
+            let contentOffset = self.unobscuredVisibleRect.minY + self.pinnedGridHeaderHeight + sectionHeaderOffset + rowOffset
 
             if (contentOffset > offset) {
                 // Pinned rows stop where the block of frozen rows meets the

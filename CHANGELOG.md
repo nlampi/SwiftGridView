@@ -11,6 +11,7 @@ Sizing to content, unpinned grid headers and footers, and full width headers and
 - `SwiftGridSpan` and the data source methods `dataGridView(_:spanOfHeaderInSection:)`, `dataGridView(_:spanOfFooterInSection:)` and `spanOfGridFooterInDataGridView(_:)`, all defaulting to `.perColumn`. Return `.fullWidth` to show a single view across the visible width in place of one per column, for a long section title or an image in the grid footer ([#67](https://github.com/nlampi/SwiftGridView/issues/67), [#64](https://github.com/nlampi/SwiftGridView/issues/64)). The view is requested and reported at column 0, stays put while the grid scrolls sideways, and still pins as before. Row selection selects it alone.
 
 ### Fixed
+- Pinned elements ignored the collection view's `adjustedContentInset`, so a grid running under a navigation bar or toolbar, or edge to edge on a phone in landscape, slid them under the inset: the sticky grid header and sticky section headers under the top, frozen rows likewise, frozen columns under the notch, and the sticky grid footer under the home indicator. They now pin to the area the inset leaves clear, and full width headers and footers span that area rather than the whole bounds. With no inset nothing moves.
 - `reloadData(false)` kept the content height it had before the reload, so rows or sections added or removed while keeping the zoom left the grid too long or cut it short.
 - `selectRowAtIndexPath(_:animated:)` and `deselectRowAtIndexPath(_:animated:)` crashed on a grid with no columns. They now do nothing.
 
