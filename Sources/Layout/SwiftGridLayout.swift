@@ -715,7 +715,9 @@ class SwiftGridLayout: UICollectionViewLayout {
     }
 
     /// How far a full width view's content keeps in from its edges: the part of
-    /// its frame under a side inset. Zero for every other view.
+    /// its frame under a side inset. Zero for every other view. Together they
+    /// never exceed the frame's width, which narrows when the grid is scrolled
+    /// past the end of its columns.
     func contentInsets(ofKind kind: String, inSection section: Int, frame: CGRect) -> UIEdgeInsets {
         guard self.span(ofKind: kind, inSection: section) == .fullWidth else {
 
@@ -723,8 +725,10 @@ class SwiftGridLayout: UICollectionViewLayout {
         }
 
         let visibleRect = self.unobscuredVisibleRect
+        let left = min(max(visibleRect.minX - frame.minX, 0), frame.width)
+        let right = min(max(frame.maxX - visibleRect.maxX, 0), frame.width - left)
 
-        return UIEdgeInsets(top: 0, left: max(visibleRect.minX - frame.minX, 0), bottom: 0, right: max(frame.maxX - visibleRect.maxX, 0))
+        return UIEdgeInsets(top: 0, left: left, bottom: 0, right: right)
     }
 
     /// The visible area, in content coordinates, less the collection view's

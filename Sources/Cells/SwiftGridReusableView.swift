@@ -90,8 +90,18 @@ open class SwiftGridReusableView: UICollectionReusableView {
     /// Add custom subviews to the reusable view's content view. For a full
     /// width header or footer reaching under a side inset, such as edge to edge
     /// on a phone in landscape, it is inset to keep clear of it; the background
-    /// views still fill the whole view.
+    /// views still fill the whole view. Subviews added to the view itself, as
+    /// a nib adds them, are not inset: use ``contentInsets`` to keep them clear.
     open var contentView: UIView = UIView()
+
+    /// How far the content keeps in from each side: for a full width header
+    /// or footer, the part of the view under a side inset, such as the Dynamic
+    /// Island on a phone in landscape. Zero for every other view.
+    ///
+    /// ``contentView`` is inset by this automatically. A view that lays out
+    /// subviews of its own, such as one built in a nib, can read it in an
+    /// override of `apply(_:)`, after calling super, and keep its content clear.
+    public private(set) var contentInsets: UIEdgeInsets = .zero
 
     fileprivate var contentViewLeading: NSLayoutConstraint?
     fileprivate var contentViewTrailing: NSLayoutConstraint?
@@ -234,12 +244,13 @@ open class SwiftGridReusableView: UICollectionReusableView {
 
     // MARK: - Cell Reuse
 
-    /// Internal to SwiftGridView: insets the content view as the layout asks.
-    /// Subclasses that override it must call super.
+    /// Sets ``contentInsets`` from the layout and insets the content view by
+    /// it. Subclasses that override it must call super.
     open override func apply(_ layoutAttributes: UICollectionViewLayoutAttributes) {
         super.apply(layoutAttributes)
 
         let insets = (layoutAttributes as? SwiftGridLayoutAttributes)?.contentInsets ?? .zero
+        self.contentInsets = insets
 
         if self.contentViewLeading?.constant != insets.left || self.contentViewTrailing?.constant != insets.right {
             self.contentViewLeading?.constant = insets.left

@@ -29,8 +29,10 @@ import UIKit
 final class SwiftGridLayoutAttributes: UICollectionViewLayoutAttributes {
 
     /// Left and right insets for the view's content view. Zero except for a
-    /// full width view lying partly under a side inset.
-    var contentInsets: UIEdgeInsets = .zero
+    /// full width view lying partly under a side inset. Not isolated, so the
+    /// inherited, nonisolated `isEqual(_:)` can compare it; like the rest of a
+    /// layout attributes object, it is only set before the object is handed on.
+    nonisolated(unsafe) var contentInsets: UIEdgeInsets = .zero
 
     override func copy(with zone: NSZone? = nil) -> Any {
         let copy = super.copy(with: zone)

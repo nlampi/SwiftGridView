@@ -192,6 +192,23 @@ import UIKit
         }
     }
 
+    /// Scrolled past the end of the columns, a full width view narrows, and
+    /// its content insets never ask for more than its width.
+    @Test(arguments: [(760, 20, 20, 0), (900, 0, 0, 0)] as [(CGFloat, CGFloat, CGFloat, CGFloat)])
+    func fullWidthInsetsFitTheFrame(offsetX: CGFloat, width: CGFloat, leftInset: CGFloat, rightInset: CGFloat) throws {
+        let fixture = makeGrid(fullWidth: true)
+        fixture.grid.setContentOffset(CGPoint(x: offsetX, y: 500), animated: false)
+        fixture.grid.layoutIfNeeded()
+
+        for kind in [SwiftGridElementKindSectionHeader, SwiftGridElementKindFooter] {
+            let attributes = try #require(
+                fixture.layout.layoutAttributesForSupplementaryView(ofKind: kind, at: IndexPath(item: 0, section: 0)) as? SwiftGridLayoutAttributes)
+
+            #expect(attributes.frame.width == width, "\(kind)")
+            #expect(attributes.contentInsets == UIEdgeInsets(top: 0, left: leftInset, bottom: 0, right: rightInset), "\(kind)")
+        }
+    }
+
     /// A reusable view insets its content view as its attributes ask, leaving
     /// its background the full width.
     @Test func reusableViewInsetsItsContentView() {
@@ -206,12 +223,14 @@ import UIKit
 
         #expect(view.contentView.frame == CGRect(x: 44, y: 0, width: 246, height: 25))
         #expect(view.backgroundView?.frame == view.bounds)
+        #expect(view.contentInsets == UIEdgeInsets(top: 0, left: 44, bottom: 0, right: 30))
 
         // Reused for a view with no inset, it fills the view again.
         view.apply(SwiftGridLayoutAttributes(forSupplementaryViewOfKind: SwiftGridElementKindFooter, with: IndexPath(item: 0, section: 0)))
         view.layoutIfNeeded()
 
         #expect(view.contentView.frame == view.bounds)
+        #expect(view.contentInsets == .zero)
     }
 
     /// Attributes that differ only in their content insets are not equal, so

@@ -34,6 +34,8 @@ public enum SwiftGridSpan: Sendable {
     ///
     /// Where the grid runs under a side inset, such as edge to edge on a phone
     /// in landscape, the view reaches under it just as the rows do, and its
-    /// `contentView` is inset to keep clear of it.
+    /// `contentView` is inset to keep clear of it. A view that lays out
+    /// subviews of its own, such as one built in a nib, reads
+    /// `SwiftGridReusableView.contentInsets` to do the same.
     case fullWidth
 }
