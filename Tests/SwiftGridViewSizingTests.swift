@@ -225,39 +225,59 @@ private final class CountingGridView: SwiftGridView {
         #expect(grid.frame.height == fixture.expectedContentHeight)
     }
 
-    @Test func reloadingWithoutResettingTheZoomPicksUpNewRows() {
+    @Test(arguments: [[40, 46], [40, 40, 12]])
+    func reloadingWithoutResettingTheZoomPicksUpNewRows(rowCounts: [Int]) {
         let fixture = makeGrid()
         fixture.grid.zoomScale = 1.5
         let width = fixture.layout.collectionViewContentSize.width
 
-        fixture.dataSource.rowCounts = [40, 46]
+        fixture.dataSource.rowCounts = rowCounts
         fixture.grid.reloadData(false)
 
         #expect(fixture.grid.zoomScale == 1.5)
         #expect(fixture.layout.collectionViewContentSize == CGSize(width: width, height: fixture.expectedContentHeight))
     }
 
-    @Test func heightChangesInvalidateTheIntrinsicSize() {
+    /// Each change that moves the height invalidates the intrinsic size exactly
+    /// once, and one that leaves it alone not at all: an invalidation makes the
+    /// views around the grid lay out again, and a pinch zooms at gesture rate.
+    @Test func onlyHeightChangesInvalidateTheIntrinsicSize() {
         let grid = CountingGridView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
         let fixture = makeGrid(grid)
         grid.sizesToFitContentHeight = true
 
-        for (name, change) in [
-            ("reloadData()", { grid.reloadData() }),
-            ("reloadData(false)", { grid.reloadData(false) }),
-            ("invalidateLayout()", { grid.invalidateLayout() }),
-            ("zoomScale", { grid.zoomScale = 2.0 }),
-            // Only once zoomed: at 1.0 the axis changes no heights.
-            ("zoomAxis", { grid.zoomAxis = .vertical }),
-        ] {
+        for (name, expected, change) in [
+            ("reloadData(), same rows", 0, { grid.reloadData() }),
+            (
+                "reloadData(), rows added", 1,
+                {
+                    fixture.dataSource.rowCounts = [40, 42]; grid.reloadData()
+                }
+            ),
+            ("reloadData(false), same rows", 0, { grid.reloadData(false) }),
+            (
+                "reloadData(false), rows added", 1,
+                {
+                    fixture.dataSource.rowCounts = [40, 44]; grid.reloadData(false)
+                }
+            ),
+            ("invalidateLayout(), same sizes", 0, { grid.invalidateLayout() }),
+            (
+                "invalidateLayout(), taller header", 1,
+                {
+                    fixture.delegate.gridHeaderHeight = 60; grid.invalidateLayout()
+                }
+            ),
+            ("zoomScale, horizontal axis", 0, { grid.zoomScale = 1.5 }),
+            ("zoomAxis to vertical while zoomed", 1, { grid.zoomAxis = .vertical }),
+            ("zoomScale, vertical axis", 1, { grid.zoomScale = 2.0 }),
+        ] as [(String, Int, () -> Void)] {
             grid.intrinsicSizeInvalidations = 0
             change()
 
-            #expect(grid.intrinsicSizeInvalidations > 0, "\(name)")
+            #expect(grid.intrinsicSizeInvalidations == expected, "\(name)")
+            #expect(grid.intrinsicContentSize.height == fixture.layout.collectionViewContentSize.height, "\(name)")
         }
-
-        #expect(grid.intrinsicContentSize.height == fixture.layout.collectionViewContentSize.height)
-        #expect(grid.intrinsicContentSize.height != fixture.expectedContentHeight)
     }
 
     @Test func swiftUIGridReportsTheContentHeight() throws {

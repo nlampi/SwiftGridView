@@ -64,12 +64,10 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
         collectionView.backgroundColor = backgroundColor
         collectionView.allowsMultipleSelection = true
 
-        // Reloads, zooms and invalidations all pass through the layout, so it is
-        // the one place that knows the content height may have changed.
+        // Zooms and invalidations rebuild the size in the layout, which reports
+        // each rebuild. reloadData() reports its own once the reload is done.
         sgCollectionViewLayout.contentSizeMayHaveChanged = { [weak self] in
-            if self?.sizesToFitContentHeight == true {
-                self?.invalidateIntrinsicContentSize()
-            }
+            self?.contentHeightMayHaveChanged()
         }
 
         addSubview(collectionView)
@@ -299,6 +297,7 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
     open var sizesToFitContentHeight: Bool = false {
         didSet {
             if sizesToFitContentHeight != oldValue {
+                reportedContentHeight = fittingContentHeight
                 invalidateIntrinsicContentSize()
             }
         }
@@ -318,6 +317,27 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
         }
 
         return CGSize(width: size.width, height: height)
+    }
+
+    /// The height last reported as the intrinsic height, to tell a change that
+    /// needs Auto Layout or SwiftUI to measure again from one that does not.
+    fileprivate var reportedContentHeight: CGFloat?
+
+    /// Invalidates the intrinsic size if the content height differs from the one
+    /// last reported. Every invalidation lays out the views around the grid
+    /// again, and a pinch changes the zoom at gesture rate, so a reload or zoom
+    /// that leaves the height alone must not cause one.
+    fileprivate func contentHeightMayHaveChanged() {
+        guard sizesToFitContentHeight else {
+            return
+        }
+
+        let height = fittingContentHeight
+
+        if height != reportedContentHeight {
+            reportedContentHeight = height
+            invalidateIntrinsicContentSize()
+        }
     }
 
     /// The content height reported while `sizesToFitContentHeight` is on, or nil
@@ -537,13 +557,15 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
 
         sgCollectionViewLayout.resetCachedParameters(resetSize)
 
+        collectionView.reloadData()
+
         if !resetSize {
-            // The cached size survives so the zoom can, but the row counts and
+            // The cached size survives so the zoom can, but the sections, rows and
             // heights it was built from may not have: rebuild it at this zoom.
+            // After the collection view's reload, which the section count is read
+            // from.
             sgCollectionViewLayout.recalculateLayoutSize()
         }
-
-        collectionView.reloadData()
 
         // Adjust offset to not overflow content area based on viewsize
         var contentOffset = collectionView.contentOffset
@@ -556,6 +578,8 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
 
             collectionView.setContentOffset(contentOffset, animated: false)
         }
+
+        contentHeightMayHaveChanged()
 
         if sgCollectionViewLayout.zoomScale != previousZoomScale {
             delegate?.dataGridView(self, didChangeZoomScale: sgCollectionViewLayout.zoomScale)

@@ -10,7 +10,7 @@ Sizing to content and unpinned grid headers and footers ([#66](https://github.co
 - `stickyGridHeader` and `stickyGridFooter`, both default true, matching `stickySectionHeaders`. Set to false, the grid header (grouped headers included) scrolls off with the content, and the grid footer sits after the last section rather than pinned to the bottom ([#64](https://github.com/nlampi/SwiftGridView/issues/64)). Sticky section headers and frozen rows pin to the top in place of a header that scrolls away, and `scrollToCellAtIndexPath(_:atScrollPosition:animated:)` leaves no gap for it.
 
 ### Fixed
-- `reloadData(false)` kept the content height it had before the reload, so rows added or removed while keeping the zoom left the grid too long or cut it short.
+- `reloadData(false)` kept the content height it had before the reload, so rows or sections added or removed while keeping the zoom left the grid too long or cut it short.
 
 ## [1.2.0](https://github.com/nlampi/SwiftGridView/releases/tag/1.2.0) (2026-12-18)
 Reliable hit-testing and geometry ([#41](https://github.com/nlampi/SwiftGridView/issues/41)). Backwards compatible.

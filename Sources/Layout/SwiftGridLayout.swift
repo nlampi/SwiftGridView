@@ -199,8 +199,8 @@ class SwiftGridLayout: UICollectionViewLayout {
     var stickyGridHeader: Bool = true
     var stickyGridFooter: Bool = true
 
-    /// Called whenever the cached content size is discarded or rebuilt. It must
-    /// not read the layout back: it can run while caches are partly reset.
+    /// Called once the cached content size has been rebuilt at the current zoom,
+    /// when the layout is consistent and safe to read back.
     var contentSizeMayHaveChanged: (() -> Void)?
 
     /// Axis (or axes) affected by `zoomScale`.
@@ -274,8 +274,6 @@ class SwiftGridLayout: UICollectionViewLayout {
         _columnOffsets = nil
         _rowOffsets = [:]
         _sectionOffsets = nil
-
-        self.contentSizeMayHaveChanged?()
     }
 
     // MARK: - Layout
