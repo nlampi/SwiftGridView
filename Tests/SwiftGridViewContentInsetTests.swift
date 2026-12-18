@@ -308,6 +308,7 @@ import UIKit
         ScrollCase(stickySectionHeaders: false, testDescription: "section headers not sticky"),
         ScrollCase(stickyGridFooter: false, testDescription: "grid footer not sticky"),
         ScrollCase(frozen: 1, zoom: 1.5, testDescription: "zoomed"),
+        ScrollCase(frozen: 2, zoom: 1.5, testDescription: "zoomed, 2 frozen"),
         ScrollCase(height: 200, testDescription: "cell taller than the free area"),
     ]
 

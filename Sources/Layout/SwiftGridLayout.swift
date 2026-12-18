@@ -833,10 +833,13 @@ class SwiftGridLayout: UICollectionViewLayout {
 
         // A frozen row pinned on screen stays where it is. One whose section is
         // off screen is not pinned yet, so the grid goes to the section's top.
+        // Half a point of slack keeps a row a rounding error off from counting
+        // as hidden.
         guard rowNumber >= self.frozenRowCounts[indexPath.section] else {
             let visibleRect = self.unobscuredVisibleRect
             let rowTop = self.verticalOffsetAtIndexPath(indexPath)
-            let showing = rowTop >= visibleRect.minY && rowTop + self.rowHeight(forRow: rowNumber, at: indexPath) <= visibleRect.maxY - pinnedBelow
+            let rowBottom = rowTop + self.rowHeight(forRow: rowNumber, at: indexPath)
+            let showing = rowTop >= visibleRect.minY - 0.5 && rowBottom <= visibleRect.maxY - pinnedBelow + 0.5
 
             return showing ? visibleRect.minY : offset
         }
