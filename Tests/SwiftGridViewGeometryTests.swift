@@ -74,17 +74,24 @@ import UIKit
         }
     }
 
-    private func makeGrid(frozenColumns: Int = 0, frozenRows: Int = 0) -> Fixture {
+    private func makeGrid(frozenColumns: Int = 0, frozenRows: Int = 0, groupings: [[Int]] = [], columnWidths: [CGFloat]? = nil) -> Fixture {
         let grid = SwiftGridView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
         let dataSource = SGMockGeometryDataSource()
         let delegate = SGMockGeometryDelegate()
         dataSource.frozenColumns = frozenColumns
         dataSource.frozenRowsPerSection = frozenRows
+        dataSource.columnGroupings = groupings
+        if let columnWidths {
+            delegate.columnWidthPattern = columnWidths
+        }
         grid.dataSource = dataSource
         grid.delegate = delegate
 
         grid.register(SwiftGridTestCell.self, forCellWithReuseIdentifier: SwiftGridTestCell.reuseIdentifier())
-        for kind in [SwiftGridElementKindHeader, SwiftGridElementKindFooter, SwiftGridElementKindSectionHeader, SwiftGridElementKindSectionFooter] {
+        for kind in [
+            SwiftGridElementKindHeader, SwiftGridElementKindGroupedHeader, SwiftGridElementKindFooter, SwiftGridElementKindSectionHeader,
+            SwiftGridElementKindSectionFooter,
+        ] {
             grid.register(SwiftGridReusableView.self, forSupplementaryViewOfKind: kind, withReuseIdentifier: SwiftGridReusableView.reuseIdentifier())
         }
 
@@ -271,6 +278,57 @@ import UIKit
         #expect(frame.width == fixture.delegate.columnWidth(2) * (axis.scalesHorizontally ? 2 : 1))
         #expect(frame.height == fixture.delegate.rowHeight(4) * (axis.scalesVertically ? 2 : 1))
         #expect(fixture.grid.indexPathForItem(at: CGPoint(x: frame.midX, y: frame.midY)) == indexPath)
+    }
+
+    // MARK: Grouped headers
+
+    /// A grouped header must span exactly the column headers beneath it at
+    /// every zoom, not round its total width separately from theirs.
+    @Test(arguments: [0, 1])
+    func groupedHeadersMeetTheirColumnHeadersAtEveryZoom(frozenColumns: Int) throws {
+        // The UIKit example's widths: zoomed, they round unevenly column by column.
+        let fixture = makeGrid(frozenColumns: frozenColumns, groupings: [[1, 3], [4, 6]], columnWidths: [200, 225, 250])
+        fixture.grid.zoomAxis = .horizontal
+        let layout = fixture.layout
+
+        for step in 0...60 {
+            let scale = 0.5 + CGFloat(step) * 0.025
+            fixture.grid.zoomScale = scale
+            fixture.grid.layoutIfNeeded()
+
+            for (index, grouping) in [[1, 3], [4, 6]].enumerated() {
+                let group = try #require(
+                    layout.layoutAttributesForSupplementaryView(ofKind: SwiftGridElementKindGroupedHeader, at: IndexPath(item: index, section: 0)))
+                let first = try #require(
+                    layout.layoutAttributesForSupplementaryView(ofKind: SwiftGridElementKindHeader, at: IndexPath(item: grouping[0], section: 0)))
+                let last = try #require(
+                    layout.layoutAttributesForSupplementaryView(ofKind: SwiftGridElementKindHeader, at: IndexPath(item: grouping[1], section: 0)))
+
+                #expect(group.frame.minX == first.frame.minX, "grouping \(grouping) at zoom \(scale)")
+                #expect(group.frame.maxX == last.frame.maxX, "grouping \(grouping) at zoom \(scale)")
+            }
+        }
+    }
+
+    /// A grouping that starts in a frozen column is pinned with it, but its
+    /// right edge stays on its last column's header, zoomed or not.
+    @Test(arguments: [1.0, 1.25, 0.75])
+    func groupedHeaderOverFrozenColumnsKeepsItsRightEdge(scale: CGFloat) throws {
+        let fixture = makeGrid(frozenColumns: 2, groupings: [[1, 3]], columnWidths: [200, 225, 250])
+        fixture.grid.zoomAxis = .horizontal
+        fixture.grid.zoomScale = scale
+        fixture.scroll(to: CGPoint(x: 50, y: 0))
+
+        let layout = fixture.layout
+        let group = try #require(
+            layout.layoutAttributesForSupplementaryView(ofKind: SwiftGridElementKindGroupedHeader, at: IndexPath(item: 0, section: 0)))
+        let pinnedFirst = try #require(
+            layout.layoutAttributesForSupplementaryView(ofKind: SwiftGridElementKindHeader, at: IndexPath(item: 1, section: 0)))
+        let last = try #require(
+            layout.layoutAttributesForSupplementaryView(ofKind: SwiftGridElementKindHeader, at: IndexPath(item: 3, section: 0)))
+
+        #expect(group.frame.minX == pinnedFirst.frame.minX)
+        #expect(group.frame.maxX == last.frame.maxX)
     }
 
     // MARK: Rects

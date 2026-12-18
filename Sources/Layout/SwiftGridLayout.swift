@@ -541,33 +541,35 @@ class SwiftGridLayout: UICollectionViewLayout {
     func layoutAttributesForGroupedHeaderAtIndexPath(_ indexPath: IndexPath) -> UICollectionViewLayoutAttributes! {
         let attributes: UICollectionViewLayoutAttributes = UICollectionViewLayoutAttributes(
             forSupplementaryViewOfKind: SwiftGridElementKindGroupedHeader, with: indexPath)
-        let xOffset: CGFloat = self.horizontalOffsetAtIndexPath(indexPath, atColumn: self.columnGroupings[indexPath.item][0])
+        let grouping = self.columnGroupings[indexPath.item]
+        let columnOffsets = self.columnOffsets
+        let firstColumn = min(max(grouping[0], 0), columnOffsets.count - 1)
+        let lastColumn = min(max(grouping[1], firstColumn), columnOffsets.count - 2)
+        let xOffset: CGFloat = self.horizontalOffsetAtIndexPath(indexPath, atColumn: firstColumn)
         let yOffset: CGFloat = (self.collectionView!.contentOffset.y > 0) ? self.collectionView!.contentOffset.y : 0.0  // Sticky grid header
-        var viewSize: CGSize = self.supplementaryViewSize(ofKind: SwiftGridElementKindGroupedHeader, at: indexPath)
-        viewSize.height = viewSize.height / 2
+        let height = self.supplementaryViewSize(ofKind: SwiftGridElementKindGroupedHeader, at: indexPath).height / 2
 
-        // Adjust Grouping width based on frozen columns
-        if self.frozenColumnsCount > 0 && self.frozenColumnsCount > self.columnGroupings[indexPath.item][0]
-            && self.frozenColumnsCount <= self.columnGroupings[indexPath.item][1]
-        {
-            let groupingMin = self.horizontalOffsetAtIndexPath(indexPath, atColumn: self.frozenColumnsCount - 1)
-            let groupingMax = self.horizontalOffsetAtIndexPath(indexPath, atColumn: self.columnGroupings[indexPath.item][1])
-            let frozenMinWidth = self.layoutDelegate.collectionView(self.collectionView!, layout: self, widthOfColumnAtIndex: self.frozenColumnsCount - 1)
-            let frozenMaxWidth = self.layoutDelegate.collectionView(
-                self.collectionView!, layout: self, widthOfColumnAtIndex: self.columnGroupings[indexPath.item][1])
+        // The grouping's edges are its columns' own edges, so it spans exactly
+        // the headers beneath it. Totalling the widths and rounding the zoomed
+        // sum separately would leave it a point short of them at some zooms.
+        let groupingEnd = columnOffsets[lastColumn + 1]
+        var width: CGFloat = groupingEnd - columnOffsets[firstColumn]
 
-            if xOffset + viewSize.width > groupingMax + frozenMaxWidth {
-                viewSize.width = groupingMax + frozenMaxWidth - xOffset
+        // A grouping that starts in a frozen column is pinned with it. Its right
+        // edge stays on its last column, shrinking as the grid scrolls, but
+        // never short of the frozen columns it covers.
+        let frozenColumns = self.frozenColumnsCount
 
-                if xOffset + viewSize.width < groupingMin + frozenMinWidth {
-                    viewSize.width = groupingMin + frozenMinWidth - xOffset
-                }
-            }
+        if frozenColumns > firstColumn && frozenColumns <= lastColumn {
+            let frozenEnd =
+                self.horizontalOffsetAtIndexPath(indexPath, atColumn: frozenColumns - 1) + columnOffsets[frozenColumns] - columnOffsets[frozenColumns - 1]
+
+            width = max(min(xOffset + width, groupingEnd), frozenEnd) - xOffset
         }
 
         // FIXME: Sticky header
 
-        attributes.frame = CGRect(x: xOffset, y: yOffset, width: self.zoomModifiedWidth(viewSize.width), height: viewSize.height)
+        attributes.frame = CGRect(x: xOffset, y: yOffset, width: width, height: height)
         attributes.zIndex = Int.max - self.columnGroupings[indexPath.item][0]  // FIXME: Something better?
 
         return attributes
