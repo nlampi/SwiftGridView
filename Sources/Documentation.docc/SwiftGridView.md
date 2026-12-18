@@ -39,6 +39,16 @@ New to the component? Start with <doc:GridAnatomy> to learn the vocabulary the r
 - ``SwiftGridViewDataSource``
 - ``SwiftGridViewDelegate``
 
+### Hit-Testing and Geometry
+
+Points and rects are in the grid's content coordinates, the space ``SwiftGridView/SwiftGridView/location(for:)`` returns.
+
+- ``SwiftGridView/SwiftGridView/location(for:)``
+- ``SwiftGridView/SwiftGridView/indexPathForItem(at:)``
+- ``SwiftGridView/SwiftGridView/indexPathForSupplementaryView(at:)``
+- ``SwiftGridView/SwiftGridView/rectForCell(at:)``
+- ``SwiftGridView/SwiftGridView/rectForRow(at:)``
+
 ### Cells and Reusable Views
 
 - ``SwiftGridCell``

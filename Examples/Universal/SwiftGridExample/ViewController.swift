@@ -75,6 +75,10 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
         // Snap to quarter steps. Comment out for a continuous zoom.
         self.dataGridView.zoomStops = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
 
+        // Long press to identify whatever is under the finger and flash its row.
+        let longPress = UILongPressGestureRecognizer(target: self, action: #selector(didLongPressGrid(_:)))
+        self.dataGridView.addGestureRecognizer(longPress)
+
         // Register Basic Cell types
         self.dataGridView.register(BasicTextCell.self, forCellWithReuseIdentifier: BasicTextCell.reuseIdentifier())
         self.dataGridView.register(UINib(nibName: "BasicNibCell", bundle: nil), forCellWithReuseIdentifier: BasicNibCell.reuseIdentifier())
@@ -219,6 +223,45 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
     }
 
     // MARK: - Gesture Recognizers
+
+    /// Looks up what is under a long press, wherever the grid is scrolled.
+    /// `location(for:)` gives the point in the grid's content coordinates, the
+    /// space every hit-testing and geometry method uses.
+    @objc func didLongPressGrid(_ recognizer: UILongPressGestureRecognizer) {
+        guard recognizer.state == .began else {
+            return
+        }
+
+        let point = self.dataGridView.location(for: recognizer)
+
+        if let indexPath = self.dataGridView.indexPathForItem(at: point) {
+            NSLog("Long pressed cell: (\(indexPath.sgSection), \(indexPath.sgColumn), \(indexPath.sgRow))")
+
+            if let rowRect = self.dataGridView.rectForRow(at: indexPath) {
+                self.flash(rowRect)
+            }
+        } else if let element = self.dataGridView.indexPathForSupplementaryView(at: point) {
+            NSLog("Long pressed \(element.kind): (\(element.indexPath.sgSection), \(element.indexPath.sgColumn))")
+        }
+    }
+
+    /// Briefly tints a rect given in the grid's content coordinates.
+    private func flash(_ rect: CGRect) {
+        let overlay = UIView(frame: rect)
+        overlay.backgroundColor = UIColor.systemYellow.withAlphaComponent(0.4)
+        overlay.isUserInteractionEnabled = false
+        overlay.layer.zPosition = CGFloat(Int16.max)
+        self.dataGridView.collectionView.addSubview(overlay)
+
+        UIView.animate(
+            withDuration: 0.6, delay: 0.3, options: [],
+            animations: {
+                overlay.alpha = 0
+            },
+            completion: { _ in
+                overlay.removeFromSuperview()
+            })
+    }
 
     @IBAction func didTapChangeData(_ sender: AnyObject) {
         reloadOverride = false

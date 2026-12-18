@@ -2,6 +2,22 @@
 All notable changes to this project will be documented in this file.
 
 --- 
+## [1.2.0](https://github.com/nlampi/SwiftGridView/releases/tag/1.2.0) (Unreleased)
+Reliable hit-testing and geometry ([#41](https://github.com/nlampi/SwiftGridView/issues/41)). Backwards compatible.
+
+### Added
+- `indexPathForSupplementaryView(at:)` returns the element kind and indexPath of the header or footer at a point, sticky ones included.
+- `rectForCell(at:)` and `rectForRow(at:)` return the frame of a cell or a whole row whether or not it is visible, with frozen rows and columns where they are currently pinned.
+
+### Fixed
+- `indexPathForItem(at:)` returns nil after scrolling ([#41](https://github.com/nlampi/SwiftGridView/issues/41)). The layout looked for rows starting at the scroll position rather than at the area it was asked about, so anything above the visible rows went missing. The grid now works out the answer from its own layout, so any point in the content can be looked up, visible or not.
+- `indexPathForItem(at:)` returns nil where a header or footer covers the point, rather than the cell underneath it, and finds frozen rows and columns where they are pinned.
+- Frozen rows of differing heights stop at the end of their section. The stopping point was worked out from the height of each frozen row in turn, so rows taller or shorter than the others overlapped or left a gap.
+- An area to the left of the visible columns could be reported empty when frozen columns are pinned, because a pinned column beyond it ended the search along a row early.
+
+### Changed
+- Positions come from cached running totals of column widths and row heights instead of being summed on each lookup, so laying out a row no longer gets slower the further down its section it is. Sections outside the area being laid out are skipped entirely.
+
 ## [1.1.0](https://github.com/nlampi/SwiftGridView/releases/tag/1.1.0) (2026-09-09)
 Pinch to zoom overhaul ([#34](https://github.com/nlampi/SwiftGridView/issues/34)). Backwards compatible: zoom still scales column widths only unless `zoomAxis` is changed.
 
