@@ -93,6 +93,43 @@ public protocol SwiftGridViewDataSource: AnyObject {
      */
     func numberOfFrozenColumnsInDataGridView(_ dataGridView: SwiftGridView) -> Int
 
+    // MARK: Span methods
+
+    /**
+     How the header of the provided section is divided across the columns. A `.fullWidth` header is a single view,
+     requested from `dataGridView(_:sectionHeaderCellAtIndexPath:)` at column 0.
+
+     Defaults to `.perColumn`.
+
+     - Parameter dataGridView: The swift grid view instance.
+     - Parameter section: Current section index.
+     - Returns: The span of the section header.
+     */
+    func dataGridView(_ dataGridView: SwiftGridView, spanOfHeaderInSection section: Int) -> SwiftGridSpan
+
+    /**
+     How the footer of the provided section is divided across the columns. A `.fullWidth` footer is a single view,
+     requested from `dataGridView(_:sectionFooterCellAtIndexPath:)` at column 0.
+
+     Defaults to `.perColumn`.
+
+     - Parameter dataGridView: The swift grid view instance.
+     - Parameter section: Current section index.
+     - Returns: The span of the section footer.
+     */
+    func dataGridView(_ dataGridView: SwiftGridView, spanOfFooterInSection section: Int) -> SwiftGridSpan
+
+    /**
+     How the grid footer is divided across the columns. A `.fullWidth` footer is a single view, requested from
+     `dataGridView(_:gridFooterViewForColumn:)` for column 0.
+
+     Defaults to `.perColumn`.
+
+     - Parameter dataGridView: The swift grid view instance.
+     - Returns: The span of the grid footer.
+     */
+    func spanOfGridFooterInDataGridView(_ dataGridView: SwiftGridView) -> SwiftGridSpan
+
     // MARK: Cell Methods
 
     /**
@@ -175,6 +212,18 @@ extension SwiftGridViewDataSource {
 
     public func numberOfFrozenColumnsInDataGridView(_ dataGridView: SwiftGridView) -> Int {
         return 0
+    }
+
+    public func dataGridView(_ dataGridView: SwiftGridView, spanOfHeaderInSection section: Int) -> SwiftGridSpan {
+        return .perColumn
+    }
+
+    public func dataGridView(_ dataGridView: SwiftGridView, spanOfFooterInSection section: Int) -> SwiftGridSpan {
+        return .perColumn
+    }
+
+    public func spanOfGridFooterInDataGridView(_ dataGridView: SwiftGridView) -> SwiftGridSpan {
+        return .perColumn
     }
 
     public func dataGridView(_ dataGridView: SwiftGridView, gridHeaderViewForColumn column: Int) -> SwiftGridReusableView {

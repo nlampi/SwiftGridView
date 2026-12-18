@@ -61,4 +61,9 @@ protocol SwiftGridLayoutDelegate: UICollectionViewDelegate {
 
     func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, widthOfColumnAtIndex columnIndex: Int)
         -> CGFloat
+
+    func collectionView(
+        _ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, spanOfSupplementaryViewOfKind kind: String,
+        inSection section: Int
+    ) -> SwiftGridSpan
 }

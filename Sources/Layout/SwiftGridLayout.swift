@@ -116,6 +116,28 @@ class SwiftGridLayout: UICollectionViewLayout {
         }
     }
 
+    fileprivate var _spans: [String: [Int: SwiftGridSpan]] = [:]
+    /// How a section header, section footer or (in section 0) grid footer row
+    /// is divided across the columns.
+    func span(ofKind kind: String, inSection section: Int) -> SwiftGridSpan {
+        if let cached = _spans[kind]?[section] {
+
+            return cached
+        }
+
+        let span = self.layoutDelegate.collectionView(self.collectionView!, layout: self, spanOfSupplementaryViewOfKind: kind, inSection: section)
+        _spans[kind, default: [:]][section] = span
+
+        return span
+    }
+
+    /// Number of views in a row of headers or footers: one per column, or a
+    /// single view at column 0 when the row spans the full width.
+    func numberOfViews(ofKind kind: String, inSection section: Int) -> Int {
+
+        return self.span(ofKind: kind, inSection: section) == .fullWidth ? 1 : self.numberOfColumns()
+    }
+
     // MARK: - Geometry Cache
 
     // Running totals of zoom-modified sizes. They make every natural position a
@@ -271,6 +293,7 @@ class SwiftGridLayout: UICollectionViewLayout {
         _groupedColumns = nil
         _frozenColumnsCount = -1
         _frozenRowCounts = [Int]()
+        _spans = [:]
         _columnOffsets = nil
         _rowOffsets = [:]
         _sectionOffsets = nil
@@ -359,7 +382,7 @@ class SwiftGridLayout: UICollectionViewLayout {
             let sectionPath = IndexPath(item: 0, section: sectionIndex)
             let sectionHeaderHeight = self.supplementaryViewSize(ofKind: SwiftGridElementKindSectionHeader, at: sectionPath).height
             if (sectionHeaderHeight > 0) {
-                for attributeIndex: Int in 0..<columnCount {
+                for attributeIndex: Int in 0..<self.numberOfViews(ofKind: SwiftGridElementKindSectionHeader, inSection: sectionIndex) {
                     let layoutAttributes = self.layoutAttributesForSupplementaryView(
                         ofKind: SwiftGridElementKindSectionHeader, at: IndexPath(item: attributeIndex, section: sectionIndex))!
 
@@ -393,7 +416,7 @@ class SwiftGridLayout: UICollectionViewLayout {
             if (self.supplementaryViewSize(
                 ofKind: SwiftGridElementKindSectionFooter, at: sectionPath
             ).height > 0) {
-                for attributeIndex: Int in 0..<columnCount {
+                for attributeIndex: Int in 0..<self.numberOfViews(ofKind: SwiftGridElementKindSectionFooter, inSection: sectionIndex) {
                     let layoutAttributes = self.layoutAttributesForSupplementaryView(
                         ofKind: SwiftGridElementKindSectionFooter, at: IndexPath(item: attributeIndex, section: sectionIndex))!
 
@@ -412,7 +435,7 @@ class SwiftGridLayout: UICollectionViewLayout {
         if (self.supplementaryViewSize(
             ofKind: SwiftGridElementKindFooter, at: zeroPath
         ).height > 0) {
-            for attributeIndex: Int in 0..<columnCount {
+            for attributeIndex: Int in 0..<self.numberOfViews(ofKind: SwiftGridElementKindFooter, inSection: 0) {
                 let layoutAttributes = self.layoutAttributesForSupplementaryView(
                     ofKind: SwiftGridElementKindFooter, at: IndexPath(item: attributeIndex, section: 0))!
 
@@ -585,7 +608,6 @@ class SwiftGridLayout: UICollectionViewLayout {
     func layoutAttributesForFooterAtIndexPath(_ indexPath: IndexPath) -> UICollectionViewLayoutAttributes! {
         let attributes: UICollectionViewLayoutAttributes = UICollectionViewLayoutAttributes(
             forSupplementaryViewOfKind: SwiftGridElementKindFooter, with: indexPath)
-        let xOffset: CGFloat = self.horizontalOffsetAtIndexPath(indexPath, atColumn: indexPath.item)
         var yOffset: CGFloat = self.sgLayoutSize.height  // At the end of the content
         let viewSize: CGSize = self.supplementaryViewSize(ofKind: SwiftGridElementKindFooter, at: indexPath)
 
@@ -597,7 +619,9 @@ class SwiftGridLayout: UICollectionViewLayout {
         // FIXME: Seems to be off by a pixel at times
         yOffset -= self.supplementaryHeight(ofKind: SwiftGridElementKindFooter, at: indexPath)
 
-        attributes.frame = CGRect(x: xOffset, y: yOffset, width: self.zoomModifiedWidth(viewSize.width), height: viewSize.height)
+        let horizontal = self.horizontalFrame(ofKind: SwiftGridElementKindFooter, inSection: 0, at: indexPath, width: viewSize.width)
+
+        attributes.frame = CGRect(x: horizontal.x, y: yOffset, width: horizontal.width, height: viewSize.height)
         attributes.zIndex = Int.max - indexPath.item  // FIXME: Something better?
 
         return attributes
@@ -606,7 +630,6 @@ class SwiftGridLayout: UICollectionViewLayout {
     func layoutAttributesForSectionHeaderAtIndexPath(_ indexPath: IndexPath) -> UICollectionViewLayoutAttributes! {
         let attributes: UICollectionViewLayoutAttributes = UICollectionViewLayoutAttributes(
             forSupplementaryViewOfKind: SwiftGridElementKindSectionHeader, with: indexPath)
-        let xOffset: CGFloat = self.horizontalOffsetAtIndexPath(indexPath, atColumn: indexPath.item)
         var yOffset: CGFloat = 0.0
         let viewSize: CGSize = self.supplementaryViewSize(ofKind: SwiftGridElementKindSectionHeader, at: indexPath)
 
@@ -630,7 +653,9 @@ class SwiftGridLayout: UICollectionViewLayout {
             }
         }
 
-        attributes.frame = CGRect(x: xOffset, y: yOffset, width: self.zoomModifiedWidth(viewSize.width), height: viewSize.height)
+        let horizontal = self.horizontalFrame(ofKind: SwiftGridElementKindSectionHeader, inSection: indexPath.section, at: indexPath, width: viewSize.width)
+
+        attributes.frame = CGRect(x: horizontal.x, y: yOffset, width: horizontal.width, height: viewSize.height)
         attributes.zIndex = Int.max - indexPath.item - 1  // FIXME: Something better?
 
         return attributes
@@ -639,7 +664,6 @@ class SwiftGridLayout: UICollectionViewLayout {
     func layoutAttributesForSectionFooterAtIndexPath(_ indexPath: IndexPath) -> UICollectionViewLayoutAttributes! {
         let attributes: UICollectionViewLayoutAttributes = UICollectionViewLayoutAttributes(
             forSupplementaryViewOfKind: SwiftGridElementKindSectionFooter, with: indexPath)
-        let xOffset: CGFloat = self.horizontalOffsetAtIndexPath(indexPath, atColumn: indexPath.item)
         var yOffset: CGFloat = 0.0
         let viewSize: CGSize = self.supplementaryViewSize(ofKind: SwiftGridElementKindSectionFooter, at: indexPath)
 
@@ -654,14 +678,30 @@ class SwiftGridLayout: UICollectionViewLayout {
         // Subtract footer height
         yOffset -= self.supplementaryHeight(ofKind: SwiftGridElementKindSectionFooter, at: indexPath)
 
-        attributes.frame = CGRect(x: xOffset, y: yOffset, width: self.zoomModifiedWidth(viewSize.width), height: viewSize.height)
+        let horizontal = self.horizontalFrame(ofKind: SwiftGridElementKindSectionFooter, inSection: indexPath.section, at: indexPath, width: viewSize.width)
 
+        attributes.frame = CGRect(x: horizontal.x, y: yOffset, width: horizontal.width, height: viewSize.height)
         attributes.zIndex = Int.max - indexPath.item - 2  // FIXME: Something better?
 
         return attributes
     }
 
     // MARK: - Private Methods
+
+    /// x and width of a view in a row of headers or footers: those of its
+    /// column, or of the visible area when the row spans the full width. A full
+    /// width view stays put while the grid scrolls sideways, as frozen columns
+    /// do, and is never wider than the columns.
+    func horizontalFrame(ofKind kind: String, inSection section: Int, at indexPath: IndexPath, width: CGFloat) -> (x: CGFloat, width: CGFloat) {
+        guard self.span(ofKind: kind, inSection: section) == .fullWidth else {
+
+            return (self.horizontalOffsetAtIndexPath(indexPath, atColumn: indexPath.item), self.zoomModifiedWidth(width))
+        }
+
+        let collectionView = self.collectionView!
+
+        return (max(collectionView.contentOffset.x, 0), min(collectionView.bounds.width, self.sgLayoutSize.width))
+    }
 
     func numberOfColumns() -> Int {
 
