@@ -20,30 +20,30 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-import SwiftUI
 import SwiftGridView
+import SwiftUI
 
-class DemoView : SwiftGridReusableView {
+class DemoView: SwiftGridReusableView {
     var mainHost: UIHostingController<DemoHeaderView>?
-    
+
     override init(frame: CGRect) {
         super.init(frame: frame)
-        
+
         configureDefaults()
     }
-    
+
     required init?(coder aDecoder: NSCoder) {
         super.init(coder: aDecoder)
-        
+
         configureDefaults()
     }
-    
+
     func configureDefaults() {
         let mainView = DemoHeaderView(mainText: "")
         mainHost = UIHostingController(rootView: mainView)
         mainHost!.view.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(mainHost!.view)
-        
+
         NSLayoutConstraint.activate([
             mainHost!.view.leftAnchor.constraint(equalTo: contentView.leftAnchor),
             mainHost!.view.rightAnchor.constraint(equalTo: contentView.rightAnchor),
@@ -51,23 +51,21 @@ class DemoView : SwiftGridReusableView {
             mainHost!.view.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
         ])
     }
-    
-    
+
     // MARK: - Public Methods
-    
-    func configureFor(_ columnSettings:DemoColumn, textScale:CGFloat = 1.0) {
+
+    func configureFor(_ columnSettings: DemoColumn, textScale: CGFloat = 1.0) {
         mainHost?.rootView.mainText = columnSettings.title
         mainHost?.rootView.textScale = textScale
     }
 
     /// See `DemoCell.applyTextScale(_:)`.
-    func applyTextScale(_ textScale:CGFloat) {
+    func applyTextScale(_ textScale: CGFloat) {
         mainHost?.rootView.textScale = textScale
     }
-    
-    
+
     // MARK: - Reuse
-    
+
     override open class func reuseIdentifier() -> String {
 
         return "demoHeaderViewReuseID"

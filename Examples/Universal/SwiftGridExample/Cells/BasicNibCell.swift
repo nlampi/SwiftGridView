@@ -7,16 +7,15 @@
 //
 
 import Foundation
-import UIKit
 import SwiftGridView
+import UIKit
 
-class BasicNibCell : SwiftGridCell {
-    
+class BasicNibCell: SwiftGridCell {
+
     @IBOutlet weak var textLabel: UILabel!
-    
-    
+
     open override class func reuseIdentifier() -> String {
-        
+
         return "BasicNibCellReuseId"
     }
 }

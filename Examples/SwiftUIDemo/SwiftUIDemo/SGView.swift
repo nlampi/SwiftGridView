@@ -20,13 +20,13 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-import SwiftUI
 import SwiftGridView
+import SwiftUI
 
 struct DemoColumn {
-    var title:String
-    var width:CGFloat
-    var alignment:Alignment = .leading
+    var title: String
+    var width: CGFloat
+    var alignment: Alignment = .leading
 }
 
 /// Provides the grid content, exactly like a UIKit datasource/delegate would.
@@ -70,11 +70,10 @@ final class DemoGridModel: ObservableObject, SwiftGridViewDataSource, SwiftGridV
         let plistFile = Bundle.main.path(forResource: "countries", ofType: "plist")!
         let countriesData = NSArray(contentsOfFile: plistFile)!
 
-        for countryDetails in countriesData as! [[String:Any]] {
+        for countryDetails in countriesData as! [[String: Any]] {
             self.countries.append(Country(dictionary: countryDetails))
         }
     }
-
 
     // MARK: - SwiftGridViewDataSource Methods
 
@@ -134,13 +133,14 @@ final class DemoGridModel: ObservableObject, SwiftGridViewDataSource, SwiftGridV
     }
 
     func dataGridView(_ dataGridView: SwiftGridView, gridHeaderViewForColumn column: Int) -> SwiftGridReusableView {
-        let headerView = dataGridView.dequeueReusableSupplementaryViewOfKind(SwiftGridElementKindHeader, withReuseIdentifier: DemoView.reuseIdentifier(), atColumn: column) as! DemoView
+        let headerView =
+            dataGridView.dequeueReusableSupplementaryViewOfKind(SwiftGridElementKindHeader, withReuseIdentifier: DemoView.reuseIdentifier(), atColumn: column)
+            as! DemoView
 
         headerView.configureFor(self.headers[column], textScale: self.textScale)
 
         return headerView
     }
-
 
     // MARK: - SwiftGridViewDelegate Methods
 
@@ -163,7 +163,6 @@ final class DemoGridModel: ObservableObject, SwiftGridViewDataSource, SwiftGridV
         self.zoomScale = zoomScale
         self.refreshTextScale()
     }
-
 
     // MARK: - Zoom Content Scaling
 

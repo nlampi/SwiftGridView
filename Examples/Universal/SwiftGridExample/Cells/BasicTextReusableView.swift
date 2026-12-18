@@ -20,48 +20,52 @@
 // SOFTWARE.
 
 import Foundation
-import UIKit
 import SwiftGridView
+import UIKit
 
-open class BasicTextReusableView : SwiftGridReusableView {
-    
-    open var textLabel : UILabel!
-    open var padding : CGFloat!
-    
+open class BasicTextReusableView: SwiftGridReusableView {
+
+    open var textLabel: UILabel!
+    open var padding: CGFloat!
+
     required public init?(coder aDecoder: NSCoder) {
         super.init(coder: aDecoder)
-        
+
         self.initView()
     }
-    
+
     override init(frame: CGRect) {
         super.init(frame: frame)
-        
+
         self.initView()
     }
-    
+
     fileprivate func initView() {
         self.backgroundView = UIView()
         self.selectedBackgroundView = UIView()
         self.selectedBackgroundView?.backgroundColor = UIColor.orange
-        
+
         self.padding = 8.0
         self.textLabel = UILabel.init(frame: self.frame)
-        
+
         self.textLabel.textColor = UIColor.black
         self.textLabel.translatesAutoresizingMaskIntoConstraints = false
         self.contentView.addSubview(self.textLabel)
-        
-        let views : [String : Any] = ["tL": self.textLabel!]
-        let metrics : [String : Any] = ["p": self.padding!]
-        self.contentView.addConstraints(NSLayoutConstraint.constraints(withVisualFormat: "H:|-p-[tL]-p-|",
-            options: NSLayoutConstraint.FormatOptions.directionLeftToRight, metrics: metrics, views: views))
-        self.contentView.addConstraints(NSLayoutConstraint.constraints(withVisualFormat: "V:|[tL]|",
-            options: NSLayoutConstraint.FormatOptions.directionLeftToRight, metrics: metrics, views: views))
+
+        let views: [String: Any] = ["tL": self.textLabel!]
+        let metrics: [String: Any] = ["p": self.padding!]
+        self.contentView.addConstraints(
+            NSLayoutConstraint.constraints(
+                withVisualFormat: "H:|-p-[tL]-p-|",
+                options: NSLayoutConstraint.FormatOptions.directionLeftToRight, metrics: metrics, views: views))
+        self.contentView.addConstraints(
+            NSLayoutConstraint.constraints(
+                withVisualFormat: "V:|[tL]|",
+                options: NSLayoutConstraint.FormatOptions.directionLeftToRight, metrics: metrics, views: views))
     }
-    
+
     override open class func reuseIdentifier() -> String {
-        
+
         return "BasicTextReusableViewReuseId"
     }
 }

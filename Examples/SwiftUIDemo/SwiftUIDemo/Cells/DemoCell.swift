@@ -20,31 +20,30 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-import SwiftUI
 import SwiftGridView
+import SwiftUI
 
-
-class DemoCell : SwiftGridCell {
+class DemoCell: SwiftGridCell {
     var mainHost: UIHostingController<DemoContentView>?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        
+
         configureDefaults()
     }
-    
+
     required init?(coder aDecoder: NSCoder) {
         super.init(coder: aDecoder)
-        
+
         configureDefaults()
     }
-    
+
     func configureDefaults() {
         let mainView = DemoContentView(mainText: "", alignment: .leading)
         mainHost = UIHostingController(rootView: mainView)
         mainHost!.view.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(mainHost!.view)
-        
+
         NSLayoutConstraint.activate([
             mainHost!.view.leftAnchor.constraint(equalTo: contentView.leftAnchor),
             mainHost!.view.rightAnchor.constraint(equalTo: contentView.rightAnchor),
@@ -52,11 +51,10 @@ class DemoCell : SwiftGridCell {
             mainHost!.view.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
         ])
     }
-    
-    
+
     // MARK: - Public Methods
-    
-    func configureFor(_ text:String, and columnSettings:DemoColumn, textScale:CGFloat = 1.0) {
+
+    func configureFor(_ text: String, and columnSettings: DemoColumn, textScale: CGFloat = 1.0) {
         mainHost?.rootView.mainText = text
         mainHost?.rootView.alignment = columnSettings.alignment
         mainHost?.rootView.textScale = textScale
@@ -64,19 +62,18 @@ class DemoCell : SwiftGridCell {
 
     /// Rescales the hosted content in place, for cells already on screen when
     /// the zoom changes. Assigning rootView is what re-renders it.
-    func applyTextScale(_ textScale:CGFloat) {
+    func applyTextScale(_ textScale: CGFloat) {
         mainHost?.rootView.textScale = textScale
     }
-    
-    
+
     // MARK: - Reuse
-    
+
     override func prepareForReuse() {
         super.prepareForReuse()
-        
+
         mainHost?.rootView.alignment = .leading
     }
-    
+
     static override func reuseIdentifier() -> String {
 
         "DemoRowCellReuseID"
