@@ -759,10 +759,11 @@ class SwiftGridLayout: UICollectionViewLayout {
     /// x the left of the visible area should scroll to for the column to sit
     /// at `scrollPosition` in the width the frozen columns leave free.
     func horizontalOffset(for indexPath: IndexPath, atColumn column: Int, atScrollPosition scrollPosition: UICollectionView.ScrollPosition) -> CGFloat {
-        // A frozen column is always on screen.
+        // A frozen column is on screen wherever the grid is scrolled sideways,
+        // so the offset stays where it is.
         guard column >= self.frozenColumnsCount else {
 
-            return 0
+            return self.unobscuredVisibleRect.minX
         }
 
         let columnOffsets = self.columnOffsets
@@ -810,8 +811,13 @@ class SwiftGridLayout: UICollectionViewLayout {
         let sectionOffsets = self.sectionOffsets
 
         // Add in previous section heights, leaving room for a grid header that
-        // stays pinned over the top of the visible area
+        // stays pinned over the top of the visible area, and for the section
+        // header when it is sticky; otherwise it scrolls off above the row
+        let sectionHeaderHeight = self.supplementaryHeight(ofKind: SwiftGridElementKindSectionHeader, at: indexPath)
         var offset: CGFloat = sectionOffsets[indexPath.section] - self.pinnedGridHeaderHeight
+        if !self.stickySectionHeaders {
+            offset += sectionHeaderHeight
+        }
 
         // Add in current section row heights
         offset += self.rowHeightSumToRow(rowNumber, atIndexPath: indexPath)
@@ -823,17 +829,23 @@ class SwiftGridLayout: UICollectionViewLayout {
             offset -= self.rowHeightSumToRow(sumRowNumber, atIndexPath: indexPath)
         }
 
-        // A frozen row is always on screen; the rest sit at `scrollPosition`
-        // in the height left between what is pinned above and the footer.
-        guard rowNumber >= self.frozenRowCounts[indexPath.section] else {
+        let pinnedBelow = self.stickyGridFooter ? self.supplementaryHeight(ofKind: SwiftGridElementKindFooter, at: IndexPath(item: 0, section: 0)) : 0
 
-            return offset
+        // A frozen row pinned on screen stays where it is. One whose section is
+        // off screen is not pinned yet, so the grid goes to the section's top.
+        guard rowNumber >= self.frozenRowCounts[indexPath.section] else {
+            let visibleRect = self.unobscuredVisibleRect
+            let rowTop = self.verticalOffsetAtIndexPath(indexPath)
+            let showing = rowTop >= visibleRect.minY && rowTop + self.rowHeight(forRow: rowNumber, at: indexPath) <= visibleRect.maxY - pinnedBelow
+
+            return showing ? visibleRect.minY : offset
         }
 
-        let sectionHeaderHeight = self.supplementaryHeight(ofKind: SwiftGridElementKindSectionHeader, at: indexPath)
+        // The rest sit at `scrollPosition` in the height left between what is
+        // pinned above and the footer. A row taller than that keeps the
+        // alignment and runs past the other edge, as in UICollectionView.
         let rowY = sectionOffsets[indexPath.section] + sectionHeaderHeight + self.rowHeightSumToRow(rowNumber, atIndexPath: indexPath)
         let pinnedAbove = rowY - offset
-        let pinnedBelow = self.stickyGridFooter ? self.supplementaryHeight(ofKind: SwiftGridElementKindFooter, at: IndexPath(item: 0, section: 0)) : 0
         let slack = self.unobscuredVisibleRect.height - pinnedAbove - pinnedBelow - self.rowHeight(forRow: rowNumber, at: indexPath)
 
         if scrollPosition.contains(.bottom) {
