@@ -2,7 +2,7 @@
 All notable changes to this project will be documented in this file.
 
 --- 
-## [1.2.0](https://github.com/nlampi/SwiftGridView/releases/tag/1.2.0) (Unreleased)
+## [1.2.0](https://github.com/nlampi/SwiftGridView/releases/tag/1.2.0) (2026-12-18)
 Reliable hit-testing and geometry ([#41](https://github.com/nlampi/SwiftGridView/issues/41)). Backwards compatible.
 
 ### Added
