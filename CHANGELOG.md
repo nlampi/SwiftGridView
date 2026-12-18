@@ -12,6 +12,7 @@ Sizing to content, unpinned grid headers and footers, and full width headers and
 
 ### Fixed
 - Pinned elements ignored the collection view's `adjustedContentInset`, so a grid running under a navigation bar or toolbar, or edge to edge on a phone in landscape, slid them under the inset: the sticky grid header and sticky section headers under the top, frozen rows likewise, frozen columns under the notch, and the sticky grid footer under the home indicator. They now pin to the area the inset leaves clear, and full width headers and footers span that area rather than the whole bounds. With no inset nothing moves.
+- `reloadData` ignored the content inset when it pulled the scroll position back after the content shrank. It scrolled content shorter than the view up under a top inset, such as a navigation bar, and moved content at its end by the bottom inset.
 - `reloadData(false)` kept the content height it had before the reload, so rows or sections added or removed while keeping the zoom left the grid too long or cut it short.
 - `selectRowAtIndexPath(_:animated:)` and `deselectRowAtIndexPath(_:animated:)` crashed on a grid with no columns. They now do nothing.
 

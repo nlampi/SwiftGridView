@@ -48,6 +48,13 @@ import UIKit
             grid.layoutIfNeeded()
         }
 
+        var contentOffset: CGPoint { grid.collectionView.contentOffset }
+
+        /// The largest vertical offset, with the content's end at the top of the bottom inset.
+        var maxOffsetY: CGFloat {
+            layout.collectionViewContentSize.height + grid.collectionView.adjustedContentInset.bottom - grid.bounds.height
+        }
+
         func frame(ofKind kind: String, column: Int = 0, section: Int = 0) -> CGRect {
             layout.layoutAttributesForSupplementaryView(ofKind: kind, at: IndexPath(item: column, section: section))!.frame
         }
@@ -58,13 +65,14 @@ import UIKit
     }
 
     private func makeGrid(
-        frozenColumns: Int = 0, frozenRows: Int = 0, fullWidth: Bool = false, inset: UIEdgeInsets = Self.inset
+        frozenColumns: Int = 0, frozenRows: Int = 0, fullWidth: Bool = false, rowCounts: [Int] = [40, 40], inset: UIEdgeInsets = Self.inset
     ) -> Fixture {
         let grid = SwiftGridView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
         let dataSource = SGMockGeometryDataSource()
         let delegate = SGMockGeometryDelegate()
         dataSource.frozenColumns = frozenColumns
         dataSource.frozenRowsPerSection = frozenRows
+        dataSource.rowCounts = rowCounts
         if fullWidth {
             dataSource.sectionHeaderSpans = [0: .fullWidth]
             dataSource.sectionFooterSpans = [0: .fullWidth]
@@ -173,5 +181,35 @@ import UIKit
             #expect(frame.minX == scrollX, "\(kind)")
             #expect(frame.width == safeWidth, "\(kind)")
         }
+    }
+
+    // MARK: Reloading
+
+    @Test func reloadingShortContentKeepsItBelowTheTopInset() {
+        let fixture = makeGrid(rowCounts: [2])
+        fixture.scroll(toShow: .zero)
+
+        #expect(fixture.layout.collectionViewContentSize.height < 480 - inset.top - inset.bottom)
+        fixture.grid.reloadData()
+        #expect(fixture.contentOffset.y == -inset.top)
+    }
+
+    @Test(arguments: [true, false])
+    func reloadingAtTheEndLeavesTheOffsetAlone(resetSize: Bool) {
+        let fixture = makeGrid()
+        let end = fixture.maxOffsetY
+        fixture.grid.setContentOffset(CGPoint(x: 0, y: end), animated: false)
+
+        fixture.grid.reloadData(resetSize)
+        #expect(fixture.contentOffset.y == end)
+    }
+
+    @Test func reloadingFewerRowsEndsTheContentAboveTheBottomInset() {
+        let fixture = makeGrid()
+        fixture.grid.setContentOffset(CGPoint(x: 0, y: fixture.maxOffsetY), animated: false)
+
+        fixture.dataSource.rowCounts = [40, 10]
+        fixture.grid.reloadData()
+        #expect(fixture.contentOffset.y == fixture.maxOffsetY)
     }
 }

@@ -567,14 +567,13 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
             sgCollectionViewLayout.recalculateLayoutSize()
         }
 
-        // Adjust offset to not overflow content area based on viewsize
+        // Pull the offset back if the content now ends above the bottom of the
+        // visible area, bottom inset included. Never past the top inset, where
+        // the content rests when it is shorter than the view.
         var contentOffset = collectionView.contentOffset
-        if sgCollectionViewLayout.collectionViewContentSize.height - contentOffset.y < collectionView.frame.size.height {
-            contentOffset.y = sgCollectionViewLayout.collectionViewContentSize.height - collectionView.frame.size.height
-
-            if contentOffset.y < 0 {
-                contentOffset.y = 0
-            }
+        let maxOffsetY = boundedContentOffset(CGPoint(x: 0, y: CGFloat.greatestFiniteMagnitude), clampingX: false, clampingY: true).y
+        if contentOffset.y > maxOffsetY {
+            contentOffset.y = maxOffsetY
 
             collectionView.setContentOffset(contentOffset, animated: false)
         }
