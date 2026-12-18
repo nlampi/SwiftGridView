@@ -30,10 +30,35 @@ import UIKit
 final class SGMockGeometryDataSource: SwiftGridViewDataSource {
 
     var rowCounts: [Int] = [40, 40]
-    let columns: Int = 8
+    var columns: Int = 8
     var frozenColumns: Int = 0
     var frozenRowsPerSection: Int = 0
     var columnGroupings: [[Int]] = []
+    var sectionHeaderSpans: [Int: SwiftGridSpan] = [:]
+    var sectionFooterSpans: [Int: SwiftGridSpan] = [:]
+    var gridFooterSpan: SwiftGridSpan = .perColumn
+
+    /// Columns the grid asked for views of, by element kind and section.
+    private(set) var requestedColumns: [String: [Int: Set<Int>]] = [:]
+
+    private func record(_ kind: String, column: Int, section: Int = 0) {
+        self.requestedColumns[kind, default: [:]][section, default: []].insert(column)
+    }
+
+    func dataGridView(_ dataGridView: SwiftGridView, spanOfHeaderInSection section: Int) -> SwiftGridSpan {
+
+        return self.sectionHeaderSpans[section] ?? .perColumn
+    }
+
+    func dataGridView(_ dataGridView: SwiftGridView, spanOfFooterInSection section: Int) -> SwiftGridSpan {
+
+        return self.sectionFooterSpans[section] ?? .perColumn
+    }
+
+    func spanOfGridFooterInDataGridView(_ dataGridView: SwiftGridView) -> SwiftGridSpan {
+
+        return self.gridFooterSpan
+    }
 
     func numberOfSectionsInDataGridView(_ dataGridView: SwiftGridView) -> Int {
 
@@ -83,18 +108,21 @@ final class SGMockGeometryDataSource: SwiftGridViewDataSource {
     }
 
     func dataGridView(_ dataGridView: SwiftGridView, gridFooterViewForColumn column: Int) -> SwiftGridReusableView {
+        self.record(SwiftGridElementKindFooter, column: column)
 
         return dataGridView.dequeueReusableSupplementaryViewOfKind(
             SwiftGridElementKindFooter, withReuseIdentifier: SwiftGridReusableView.reuseIdentifier(), atColumn: column)
     }
 
     func dataGridView(_ dataGridView: SwiftGridView, sectionHeaderCellAtIndexPath indexPath: IndexPath) -> SwiftGridReusableView {
+        self.record(SwiftGridElementKindSectionHeader, column: indexPath.sgColumn, section: indexPath.sgSection)
 
         return dataGridView.dequeueReusableSupplementaryViewOfKind(
             SwiftGridElementKindSectionHeader, withReuseIdentifier: SwiftGridReusableView.reuseIdentifier(), forIndexPath: indexPath)
     }
 
     func dataGridView(_ dataGridView: SwiftGridView, sectionFooterCellAtIndexPath indexPath: IndexPath) -> SwiftGridReusableView {
+        self.record(SwiftGridElementKindSectionFooter, column: indexPath.sgColumn, section: indexPath.sgSection)
 
         return dataGridView.dequeueReusableSupplementaryViewOfKind(
             SwiftGridElementKindSectionFooter, withReuseIdentifier: SwiftGridReusableView.reuseIdentifier(), forIndexPath: indexPath)

@@ -376,6 +376,18 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
         return 0
     }
 
+    // Odd sections show one header across the visible width, and the grid
+    // footer is a single summary view rather than one per column.
+    func dataGridView(_ dataGridView: SwiftGridView, spanOfHeaderInSection section: Int) -> SwiftGridSpan {
+
+        return section % 2 == 1 ? .fullWidth : .perColumn
+    }
+
+    func spanOfGridFooterInDataGridView(_ dataGridView: SwiftGridView) -> SwiftGridSpan {
+
+        return .fullWidth
+    }
+
     // Cells
     func dataGridView(_ dataGridView: SwiftGridView, cellAtIndexPath indexPath: IndexPath) -> SwiftGridCell {
         let cell: SwiftGridCell
@@ -480,7 +492,7 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
             view.backgroundView?.backgroundColor = UIColor(red: r, green: g, blue: b, alpha: 1.0)
         }
 
-        view.textLabel.text = "FCol: (\(column))"
+        view.textLabel.text = "Grid footer: one view, full width"
         self.applyZoomedFont(to: view)
 
         return view
@@ -490,7 +502,18 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
     func dataGridView(_ dataGridView: SwiftGridView, sectionHeaderCellAtIndexPath indexPath: IndexPath) -> SwiftGridReusableView {
         let view: SwiftGridReusableView
 
-        if (indexPath.sgColumn > 0) {
+        if self.dataGridView(dataGridView, spanOfHeaderInSection: indexPath.sgSection) == .fullWidth {
+            let textView: BasicTextReusableView =
+                dataGridView.dequeueReusableSupplementaryViewOfKind(
+                    SwiftGridElementKindSectionHeader, withReuseIdentifier: BasicTextReusableView.reuseIdentifier(), forIndexPath: indexPath)
+                as! BasicTextReusableView
+
+            textView.backgroundView?.backgroundColor = reloadOverride ? UIColor.cyan : UIColor(red: 71 / 255, green: 101 / 255, blue: 198 / 255, alpha: 1.0)
+            textView.textLabel.text = "Section \(indexPath.sgSection): one header across the visible width"
+
+            self.applyZoomedFont(to: textView)
+            view = textView
+        } else if (indexPath.sgColumn > 0) {
             let textView: BasicTextReusableView =
                 dataGridView.dequeueReusableSupplementaryViewOfKind(
                     SwiftGridElementKindSectionHeader, withReuseIdentifier: BasicTextReusableView.reuseIdentifier(), forIndexPath: indexPath)

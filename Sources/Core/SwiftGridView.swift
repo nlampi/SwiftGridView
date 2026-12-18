@@ -1344,7 +1344,7 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
     }
 
     fileprivate func toggleSelectedOnReusableViewRowOfKind(_ kind: String, atIndexPath indexPath: IndexPath, selected: Bool) {
-        for columnIndex in 0...sgColumnCount - 1 {
+        for columnIndex in 0..<sgCollectionViewLayout.numberOfViews(ofKind: kind, inSection: indexPath.sgSection) {
             let sgPath = IndexPath.init(forSGRow: indexPath.sgRow, atColumn: columnIndex, inSection: indexPath.sgSection)
             let itemPath = reverseIndexPathConversion(sgPath)
 
@@ -1408,7 +1408,7 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
     }
 
     fileprivate func toggleHighlightOnReusableViewRowOfKind(_ kind: String, atIndexPath indexPath: IndexPath, highlighted: Bool) {
-        for columnIndex in 0...sgColumnCount - 1 {
+        for columnIndex in 0..<sgCollectionViewLayout.numberOfViews(ofKind: kind, inSection: indexPath.sgSection) {
             let sgPath = IndexPath.init(forSGRow: indexPath.sgRow, atColumn: columnIndex, inSection: indexPath.sgSection)
             let itemPath = reverseIndexPathConversion(sgPath)
             guard let reusableView = collectionView.supplementaryView(forElementKind: kind, at: itemPath) as? SwiftGridReusableView
@@ -1563,6 +1563,27 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
         return delegate!.dataGridView(self, widthOfColumnAtIndex: columnIndex)
     }
 
+    internal func collectionView(
+        _ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, spanOfSupplementaryViewOfKind kind: String,
+        inSection section: Int
+    ) -> SwiftGridSpan {
+        guard let dataSource else {
+
+            return .perColumn
+        }
+
+        switch kind {
+        case SwiftGridElementKindSectionHeader:
+            return dataSource.dataGridView(self, spanOfHeaderInSection: section)
+        case SwiftGridElementKindSectionFooter:
+            return dataSource.dataGridView(self, spanOfFooterInSection: section)
+        case SwiftGridElementKindFooter:
+            return dataSource.spanOfGridFooterInDataGridView(self)
+        default:
+            return .perColumn
+        }
+    }
+
     // MARK: - UICollectionView DataSource
 
     /// Internal to SwiftGridView, do not use
@@ -1671,7 +1692,7 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
             return
         }
 
-        for columnIndex in 0...sgColumnCount - 1 {
+        for columnIndex in 0..<sgColumnCount {
             let sgPath = IndexPath.init(forSGRow: indexPath.sgRow, atColumn: columnIndex, inSection: indexPath.sgSection)
             let itemPath = reverseIndexPathConversion(sgPath)
             collectionView.selectItem(at: itemPath, animated: animated, scrollPosition: UICollectionView.ScrollPosition())
@@ -1685,7 +1706,7 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
             return
         }
 
-        for columnIndex in 0...sgColumnCount - 1 {
+        for columnIndex in 0..<sgColumnCount {
             let sgPath = IndexPath.init(forSGRow: indexPath.sgRow, atColumn: columnIndex, inSection: indexPath.sgSection)
             let itemPath = reverseIndexPathConversion(sgPath)
             collectionView.deselectItem(at: itemPath, animated: animated)
@@ -1702,7 +1723,7 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
     }
 
     fileprivate func toggleHighlightOnRowAtIndexPath(_ indexPath: IndexPath, highlighted: Bool) {
-        for columnIndex in 0...sgColumnCount - 1 {
+        for columnIndex in 0..<sgColumnCount {
             let sgPath = IndexPath.init(forSGRow: indexPath.sgRow, atColumn: columnIndex, inSection: indexPath.sgSection)
             let itemPath = reverseIndexPathConversion(sgPath)
             collectionView.cellForItem(at: itemPath)?.isHighlighted = highlighted

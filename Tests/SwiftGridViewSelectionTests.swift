@@ -690,3 +690,31 @@ private func makeSelectionFixture(rowSelection: Bool = false, groupings: [[Int]]
         #expect(grid.selectedIndexPathsForSupplementaryView(ofElementKind: SwiftGridElementKindSectionHeader).isEmpty)
     }
 }
+
+// MARK: - Row Selection Without Columns
+
+@MainActor
+@Suite struct SwiftGridViewEmptyRowSelectionTests {
+
+    /// A grid with rows but no columns has nothing to select; selecting or
+    /// deselecting one of its rows must do nothing rather than trap.
+    @Test func selectingARowWithNoColumnsDoesNothing() {
+        let grid = SwiftGridView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+        let dataSource = SGMockGeometryDataSource()
+        let delegate = SGMockGeometryDelegate()
+        dataSource.columns = 0
+        grid.dataSource = dataSource
+        grid.delegate = delegate
+        grid.rowSelectionEnabled = true
+        grid.reloadData()
+        grid.layoutIfNeeded()
+
+        let indexPath = IndexPath(forSGRow: 3, atColumn: 0, inSection: 0)
+
+        grid.selectRowAtIndexPath(indexPath, animated: false)
+        #expect(grid.collectionView.indexPathsForSelectedItems?.isEmpty ?? true)
+
+        grid.deselectRowAtIndexPath(indexPath, animated: false)
+        #expect(grid.collectionView.indexPathsForSelectedItems?.isEmpty ?? true)
+    }
+}

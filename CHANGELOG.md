@@ -3,14 +3,16 @@ All notable changes to this project will be documented in this file.
 
 --- 
 ## [Unreleased]
-Sizing to content and unpinned grid headers and footers ([#66](https://github.com/nlampi/SwiftGridView/issues/66), part of [#64](https://github.com/nlampi/SwiftGridView/issues/64)). Backwards compatible.
+Sizing to content, unpinned grid headers and footers, and full width headers and footers ([#66](https://github.com/nlampi/SwiftGridView/issues/66), [#67](https://github.com/nlampi/SwiftGridView/issues/67), [#64](https://github.com/nlampi/SwiftGridView/issues/64)). Backwards compatible.
 
 ### Added
 - `sizesToFitContentHeight`, default false, makes the grid report the height of its content as its `intrinsicContentSize` and from `sizeThatFits(_:)`, updating it as rows are added or removed and as the zoom changes. Under Auto Layout, or in SwiftUI through `SwiftGrid`, the grid then shows every row and scrolls horizontally only ([#66](https://github.com/nlampi/SwiftGridView/issues/66)). Every row's cells are created, so it suits grids of modest size.
 - `stickyGridHeader` and `stickyGridFooter`, both default true, matching `stickySectionHeaders`. Set to false, the grid header (grouped headers included) scrolls off with the content, and the grid footer sits after the last section rather than pinned to the bottom ([#64](https://github.com/nlampi/SwiftGridView/issues/64)). Sticky section headers and frozen rows pin to the top in place of a header that scrolls away, and `scrollToCellAtIndexPath(_:atScrollPosition:animated:)` leaves no gap for it.
+- `SwiftGridSpan` and the data source methods `dataGridView(_:spanOfHeaderInSection:)`, `dataGridView(_:spanOfFooterInSection:)` and `spanOfGridFooterInDataGridView(_:)`, all defaulting to `.perColumn`. Return `.fullWidth` to show a single view across the visible width in place of one per column, for a long section title or an image in the grid footer ([#67](https://github.com/nlampi/SwiftGridView/issues/67), [#64](https://github.com/nlampi/SwiftGridView/issues/64)). The view is requested and reported at column 0, stays put while the grid scrolls sideways, and still pins as before. Row selection selects it alone.
 
 ### Fixed
 - `reloadData(false)` kept the content height it had before the reload, so rows or sections added or removed while keeping the zoom left the grid too long or cut it short.
+- `selectRowAtIndexPath(_:animated:)` and `deselectRowAtIndexPath(_:animated:)` crashed on a grid with no columns. They now do nothing.
 
 ## [1.2.0](https://github.com/nlampi/SwiftGridView/releases/tag/1.2.0) (2026-12-18)
 Reliable hit-testing and geometry ([#41](https://github.com/nlampi/SwiftGridView/issues/41)). Backwards compatible.

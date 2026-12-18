@@ -46,6 +46,15 @@ New to the component? Start with <doc:GridAnatomy> to learn the vocabulary the r
 - ``SwiftGridView/SwiftGridView/stickyGridFooter``
 - ``SwiftGridView/SwiftGridView/stickySectionHeaders``
 
+### Spanning Headers and Footers
+
+A section header, section footer or grid footer can be a single view across the visible width rather than one view per column.
+
+- ``SwiftGridSpan``
+- ``SwiftGridViewDataSource/dataGridView(_:spanOfHeaderInSection:)``
+- ``SwiftGridViewDataSource/dataGridView(_:spanOfFooterInSection:)``
+- ``SwiftGridViewDataSource/spanOfGridFooterInDataGridView(_:)``
+
 ### Hit-Testing and Geometry
 
 Points and rects are in the grid's content coordinates, the space ``SwiftGridView/SwiftGridView/location(for:)`` returns.
