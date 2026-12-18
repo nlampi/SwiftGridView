@@ -1692,7 +1692,7 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
             return
         }
 
-        for columnIndex in 0...sgColumnCount - 1 {
+        for columnIndex in 0..<sgColumnCount {
             let sgPath = IndexPath.init(forSGRow: indexPath.sgRow, atColumn: columnIndex, inSection: indexPath.sgSection)
             let itemPath = reverseIndexPathConversion(sgPath)
             collectionView.selectItem(at: itemPath, animated: animated, scrollPosition: UICollectionView.ScrollPosition())
@@ -1706,7 +1706,7 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
             return
         }
 
-        for columnIndex in 0...sgColumnCount - 1 {
+        for columnIndex in 0..<sgColumnCount {
             let sgPath = IndexPath.init(forSGRow: indexPath.sgRow, atColumn: columnIndex, inSection: indexPath.sgSection)
             let itemPath = reverseIndexPathConversion(sgPath)
             collectionView.deselectItem(at: itemPath, animated: animated)
@@ -1723,7 +1723,7 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
     }
 
     fileprivate func toggleHighlightOnRowAtIndexPath(_ indexPath: IndexPath, highlighted: Bool) {
-        for columnIndex in 0...sgColumnCount - 1 {
+        for columnIndex in 0..<sgColumnCount {
             let sgPath = IndexPath.init(forSGRow: indexPath.sgRow, atColumn: columnIndex, inSection: indexPath.sgSection)
             let itemPath = reverseIndexPathConversion(sgPath)
             collectionView.cellForItem(at: itemPath)?.isHighlighted = highlighted

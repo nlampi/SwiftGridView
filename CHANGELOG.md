@@ -12,6 +12,7 @@ Sizing to content, unpinned grid headers and footers, and full width headers and
 
 ### Fixed
 - `reloadData(false)` kept the content height it had before the reload, so rows or sections added or removed while keeping the zoom left the grid too long or cut it short.
+- `selectRowAtIndexPath(_:animated:)` and `deselectRowAtIndexPath(_:animated:)` crashed on a grid with no columns. They now do nothing.
 
 ## [1.2.0](https://github.com/nlampi/SwiftGridView/releases/tag/1.2.0) (2026-12-18)
 Reliable hit-testing and geometry ([#41](https://github.com/nlampi/SwiftGridView/issues/41)). Backwards compatible.

@@ -30,7 +30,7 @@ import UIKit
 final class SGMockGeometryDataSource: SwiftGridViewDataSource {
 
     var rowCounts: [Int] = [40, 40]
-    let columns: Int = 8
+    var columns: Int = 8
     var frozenColumns: Int = 0
     var frozenRowsPerSection: Int = 0
     var columnGroupings: [[Int]] = []
