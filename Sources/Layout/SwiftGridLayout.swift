@@ -45,19 +45,11 @@ class SwiftGridLayout: UICollectionViewLayout {
         get {
             if (_sgLayoutSize.equalTo(CGSize.zero)) {
                 let totalWidth: CGFloat = self.layoutDelegate.collectionView(self.collectionView!, totalColumnWidthForLayout: self)
-                _sgLayoutSize = CGSize(width: totalWidth, height: 0.0)
-                let emptyPath: IndexPath = IndexPath()
 
-                // Add in header height
-                _sgLayoutSize.height += self.supplementaryHeight(ofKind: SwiftGridElementKindHeader, at: emptyPath)
-
-                // Add Section Sizes
-                for sectionIndex: NSInteger in 0..<self.collectionView!.numberOfSections {
-                    _sgLayoutSize.height += self.heightOfSectionAtIndexPath(IndexPath(item: 0, section: sectionIndex))
-                }
-
-                // Add in footer height
-                _sgLayoutSize.height += self.supplementaryHeight(ofKind: SwiftGridElementKindFooter, at: emptyPath)
+                // The section offsets start below the grid header and end after
+                // the last section, so only the footer is left to add.
+                let totalHeight = self.sectionOffsets.last! + self.supplementaryHeight(ofKind: SwiftGridElementKindFooter, at: IndexPath())
+                _sgLayoutSize = CGSize(width: totalWidth, height: totalHeight)
             }
 
             return _sgLayoutSize
@@ -124,8 +116,82 @@ class SwiftGridLayout: UICollectionViewLayout {
         }
     }
 
-    fileprivate var horizontalOffsetCache: NSMutableDictionary = NSMutableDictionary()
-    fileprivate var verticalOffsetCache: NSMutableDictionary = NSMutableDictionary()
+    // MARK: - Geometry Cache
+
+    // Running totals of zoom-modified sizes. They make every natural position a
+    // lookup rather than a sum, and let a position be found by binary search.
+    // All of them are dropped by `resetCachedParameters`.
+
+    fileprivate var _columnOffsets: [CGFloat]?
+    /// Natural x of each column, with the total width as the last entry.
+    fileprivate var columnOffsets: [CGFloat] {
+        if let cached = _columnOffsets {
+
+            return cached
+        }
+
+        let count = self.numberOfColumns()
+        var offsets: [CGFloat] = [0]
+        offsets.reserveCapacity(count + 1)
+
+        for column in 0..<count {
+            offsets.append(offsets[column] + self.zoomModifiedWidth(self.columnWidth(column)))
+        }
+
+        _columnOffsets = offsets
+
+        return offsets
+    }
+
+    fileprivate var _rowOffsets: [Int: [CGFloat]] = [:]
+    /// Y of each row relative to the section's first row, with the total height
+    /// of the section's rows as the last entry.
+    fileprivate func rowOffsets(inSection section: Int) -> [CGFloat] {
+        if let cached = _rowOffsets[section] {
+
+            return cached
+        }
+
+        let count = self.numberOfRowsInSection(section)
+        let sectionPath = IndexPath(item: 0, section: section)
+        var offsets: [CGFloat] = [0]
+        offsets.reserveCapacity(count + 1)
+
+        for row in 0..<count {
+            offsets.append(offsets[row] + self.rowHeight(forRow: row, at: sectionPath))
+        }
+
+        _rowOffsets[section] = offsets
+
+        return offsets
+    }
+
+    fileprivate var _sectionOffsets: [CGFloat]?
+    /// Natural y of the top of each section (its section header), after the grid
+    /// header, with the end of the last section as the last entry.
+    fileprivate var sectionOffsets: [CGFloat] {
+        if let cached = _sectionOffsets {
+
+            return cached
+        }
+
+        let count = self.collectionView!.numberOfSections
+        var offsets: [CGFloat] = [self.supplementaryHeight(ofKind: SwiftGridElementKindHeader, at: IndexPath())]
+        offsets.reserveCapacity(count + 1)
+
+        for section in 0..<count {
+            let sectionPath = IndexPath(item: 0, section: section)
+            let height =
+                self.supplementaryViewSize(ofKind: SwiftGridElementKindSectionHeader, at: sectionPath).height
+                + self.rowOffsets(inSection: section).last!
+                + self.supplementaryViewSize(ofKind: SwiftGridElementKindSectionFooter, at: sectionPath).height
+            offsets.append(offsets[section] + height)
+        }
+
+        _sectionOffsets = offsets
+
+        return offsets
+    }
 
     // MARK: - Public Variables
 
@@ -198,8 +264,9 @@ class SwiftGridLayout: UICollectionViewLayout {
         _groupedColumns = nil
         _frozenColumnsCount = -1
         _frozenRowCounts = [Int]()
-        horizontalOffsetCache = NSMutableDictionary()
-        verticalOffsetCache = NSMutableDictionary()
+        _columnOffsets = nil
+        _rowOffsets = [:]
+        _sectionOffsets = nil
     }
 
     // MARK: - Layout
@@ -226,6 +293,16 @@ class SwiftGridLayout: UICollectionViewLayout {
     override func layoutAttributesForElements(in rect: CGRect) -> [UICollectionViewLayoutAttributes]? {
         var attributesArray: Array<UICollectionViewLayoutAttributes> = []
         let sizeMax = CGSize(width: rect.origin.x + rect.size.width, height: rect.origin.y + rect.size.height)
+        let columnCount = self.numberOfColumns()
+        let frozenColumns = self.frozenColumnsCount
+
+        // Frozen columns are pinned at the scroll position, so one lying beyond
+        // the rect says nothing about the columns after it: only an unfrozen
+        // column can end a scan along a row.
+        func isPastRect(_ attributes: UICollectionViewLayoutAttributes, column: Int) -> Bool {
+
+            return column >= frozenColumns && attributes.frame.origin.x > sizeMax.width
+        }
 
         // Add in Grid Headers
         // Skip headers when height is 0
@@ -234,49 +311,54 @@ class SwiftGridLayout: UICollectionViewLayout {
         if (self.supplementaryViewSize(
             ofKind: SwiftGridElementKindHeader, at: zeroPath
         ).height > 0) {
-            for attributeIndex: Int in 0..<self.numberOfColumns() {
+            for attributeIndex: Int in 0..<columnCount {
                 let layoutAttributes = self.layoutAttributesForSupplementaryView(
                     ofKind: SwiftGridElementKindHeader, at: IndexPath(item: attributeIndex, section: 0))!
 
                 if (rect.intersects(layoutAttributes.frame)) {
                     attributesArray.append(layoutAttributes)
-                } else if (layoutAttributes.frame.origin.x > sizeMax.width) {
+                } else if isPastRect(layoutAttributes, column: attributeIndex) {
                     // All future values are not visible.
                     break
                 }
             }
 
-            // Add in Grouped Headers
+            // Add in Grouped Headers. A grouping that starts in a frozen column
+            // is pinned, so groupings are not in x order: check every one.
             for attributeIndex: Int in 0..<self.columnGroupings.count {
                 let layoutAttributes = self.layoutAttributesForSupplementaryView(
                     ofKind: SwiftGridElementKindGroupedHeader, at: IndexPath(item: attributeIndex, section: 0))!
 
                 if (rect.intersects(layoutAttributes.frame)) {
                     attributesArray.append(layoutAttributes)
-                } else if (layoutAttributes.frame.origin.x > sizeMax.width) {
-                    // All future values are not visible.
-                    break
                 }
             }
         }
 
+        let sectionOffsets = self.sectionOffsets
+
         for sectionIndex: Int in 0..<self.collectionView!.numberOfSections {
-            let numberOfItemsInSection: Int = self.numberOfColumns() * self.numberOfRowsInSection(sectionIndex)
-            var startItem: Int = 0
+            // Everything in a section, sticky section headers and frozen rows
+            // included, stays within the section's own band.
+            if sectionOffsets[sectionIndex + 1] <= rect.minY || sectionOffsets[sectionIndex] >= rect.maxY {
+                continue
+            }
+
+            let rowCount = self.numberOfRowsInSection(sectionIndex)
+            let numberOfItemsInSection: Int = columnCount * rowCount
 
             // Add section headers
             // Skip section headers when height is 0
             let sectionPath = IndexPath(item: 0, section: sectionIndex)
-            if (self.supplementaryViewSize(
-                ofKind: SwiftGridElementKindSectionHeader, at: sectionPath
-            ).height > 0) {
-                for attributeIndex: Int in 0..<self.numberOfColumns() {
+            let sectionHeaderHeight = self.supplementaryViewSize(ofKind: SwiftGridElementKindSectionHeader, at: sectionPath).height
+            if (sectionHeaderHeight > 0) {
+                for attributeIndex: Int in 0..<columnCount {
                     let layoutAttributes = self.layoutAttributesForSupplementaryView(
                         ofKind: SwiftGridElementKindSectionHeader, at: IndexPath(item: attributeIndex, section: sectionIndex))!
 
                     if (rect.intersects(layoutAttributes.frame)) {
                         attributesArray.append(layoutAttributes)
-                    } else if (layoutAttributes.frame.origin.x > sizeMax.width) {
+                    } else if isPastRect(layoutAttributes, column: attributeIndex) {
                         // All future values are not visible.
                         break
                     }
@@ -284,70 +366,33 @@ class SwiftGridLayout: UICollectionViewLayout {
             }
 
             // Add frozen row cells
-            var frozenRowCount: Int = self.frozenRowCounts[sectionIndex]
+            let frozenRowCount: Int = min(self.frozenRowCounts[sectionIndex], rowCount)
+            let numberOfFrozenItemsInSection: Int = columnCount * frozenRowCount
 
-            if frozenRowCount > self.numberOfRowsInSection(sectionIndex) {
-                frozenRowCount = self.numberOfRowsInSection(sectionIndex)
-            }
+            self.appendItemAttributes(
+                inSection: sectionIndex, from: 0, to: numberOfFrozenItemsInSection, in: rect, isPastRect: isPastRect, to: &attributesArray)
 
-            // TODO: Possibly refactor?
-            if frozenRowCount > 0 {
-                let numberOfFrozenItemsInSection: Int = self.numberOfColumns() * frozenRowCount
-                startItem = numberOfFrozenItemsInSection
-                var attributeIndex = 0
+            // Add row cells, starting from the first unfrozen row that reaches
+            // into the rect.
+            let rowsTop = sectionOffsets[sectionIndex] + sectionHeaderHeight
+            let startRow = max(self.firstRow(endingBelow: rect.minY - rowsTop, inSection: sectionIndex), frozenRowCount)
 
-                while attributeIndex < numberOfFrozenItemsInSection {
-                    let layoutAttributes = self.layoutAttributesForItem(at: IndexPath(item: attributeIndex, section: sectionIndex))!
-
-                    if (rect.intersects(layoutAttributes.frame)) {
-                        attributesArray.append(layoutAttributes)
-                        attributeIndex += 1
-                    } else if (layoutAttributes.frame.origin.x > sizeMax.width) {
-                        // Skip to next row.
-                        attributeIndex = (attributeIndex / self.numberOfColumns() + 1) * self.numberOfColumns()
-                    } else if (layoutAttributes.frame.origin.y > sizeMax.height) {
-                        // All future values are not visible.
-                        break
-                    } else {
-                        attributeIndex += 1
-                    }
-                }
-            }
-
-            // Add row cells
-            let attributeStartIndex = self.attributeStartAtOffset(
-                self.collectionView!.contentOffset.y, inSection: sectionIndex, withStartItem: startItem, andMaxItems: numberOfItemsInSection)
-            var attributeIndex = attributeStartIndex
-
-            while attributeIndex < numberOfItemsInSection {
-                let layoutAttributes = self.layoutAttributesForItem(at: IndexPath(item: attributeIndex, section: sectionIndex))!
-
-                if (rect.intersects(layoutAttributes.frame)) {
-                    attributesArray.append(layoutAttributes)
-                    attributeIndex += 1
-                } else if (layoutAttributes.frame.origin.x > sizeMax.width) {
-                    // Skip to next row.
-                    attributeIndex = (attributeIndex / self.numberOfColumns() + 1) * self.numberOfColumns()
-                } else if (layoutAttributes.frame.origin.y > sizeMax.height) {
-                    // All future values are not visible.
-                    break
-                } else {
-                    attributeIndex += 1
-                }
-            }
+            self.appendItemAttributes(
+                inSection: sectionIndex, from: startRow * columnCount, to: numberOfItemsInSection, in: rect, isPastRect: isPastRect,
+                to: &attributesArray)
 
             // Add section footers
             // Skip section footers when height is 0
             if (self.supplementaryViewSize(
                 ofKind: SwiftGridElementKindSectionFooter, at: sectionPath
             ).height > 0) {
-                for attributeIndex: Int in 0..<self.numberOfColumns() {
+                for attributeIndex: Int in 0..<columnCount {
                     let layoutAttributes = self.layoutAttributesForSupplementaryView(
                         ofKind: SwiftGridElementKindSectionFooter, at: IndexPath(item: attributeIndex, section: sectionIndex))!
 
                     if (rect.intersects(layoutAttributes.frame)) {
                         attributesArray.append(layoutAttributes)
-                    } else if (layoutAttributes.frame.origin.x > sizeMax.width || layoutAttributes.frame.origin.y > sizeMax.height) {
+                    } else if isPastRect(layoutAttributes, column: attributeIndex) || layoutAttributes.frame.origin.y > sizeMax.height {
                         // All future values are not visible.
                         break
                     }
@@ -360,13 +405,13 @@ class SwiftGridLayout: UICollectionViewLayout {
         if (self.supplementaryViewSize(
             ofKind: SwiftGridElementKindFooter, at: zeroPath
         ).height > 0) {
-            for attributeIndex: Int in 0..<self.numberOfColumns() {
+            for attributeIndex: Int in 0..<columnCount {
                 let layoutAttributes = self.layoutAttributesForSupplementaryView(
                     ofKind: SwiftGridElementKindFooter, at: IndexPath(item: attributeIndex, section: 0))!
 
                 if (rect.intersects(layoutAttributes.frame)) {
                     attributesArray.append(layoutAttributes)
-                } else if (layoutAttributes.frame.origin.x > sizeMax.width) {
+                } else if isPastRect(layoutAttributes, column: attributeIndex) {
                     // All future values are not visible.
                     break
                 }
@@ -374,6 +419,35 @@ class SwiftGridLayout: UICollectionViewLayout {
         }
 
         return attributesArray
+    }
+
+    /// Appends the attributes of the items in `startItem..<endItem` that
+    /// intersect `rect`, skipping the rest of a row once it passes the rect and
+    /// stopping once a row starts below it.
+    fileprivate func appendItemAttributes(
+        inSection section: Int, from startItem: Int, to endItem: Int, in rect: CGRect,
+        isPastRect: (UICollectionViewLayoutAttributes, Int) -> Bool, to attributesArray: inout [UICollectionViewLayoutAttributes]
+    ) {
+        let columnCount = self.numberOfColumns()
+        var attributeIndex = startItem
+
+        while attributeIndex < endItem {
+            let column = attributeIndex % columnCount
+            let layoutAttributes = self.layoutAttributesForItem(at: IndexPath(item: attributeIndex, section: section))!
+
+            if (rect.intersects(layoutAttributes.frame)) {
+                attributesArray.append(layoutAttributes)
+                attributeIndex += 1
+            } else if layoutAttributes.frame.origin.y > rect.maxY {
+                // All future values are not visible.
+                break
+            } else if isPastRect(layoutAttributes, column) {
+                // Skip to next row.
+                attributeIndex = (attributeIndex / columnCount + 1) * columnCount
+            } else {
+                attributeIndex += 1
+            }
+        }
     }
 
     func rectForItem(at indexPath: IndexPath, atScrollPosition scrollPosition: UICollectionView.ScrollPosition) -> CGRect {
@@ -593,39 +667,33 @@ class SwiftGridLayout: UICollectionViewLayout {
         return self.layoutDelegate.collectionView(self.collectionView!, layout: self, numberOfRowsInSection: sectionIndex)
     }
 
+    func columnWidth(_ column: Int) -> CGFloat {
+
+        return self.layoutDelegate.collectionView(self.collectionView!, layout: self, widthOfColumnAtIndex: column)
+    }
+
     func horizontalOffset(for indexPath: IndexPath, atColumn column: Int, atScrollPosition scrollPosition: UICollectionView.ScrollPosition) -> CGFloat {
+        let columnOffsets = self.columnOffsets
         var offset: CGFloat = 0.0
 
+        // Measured from the first unfrozen column, which the frozen ones cover.
         if (column > self.frozenColumnsCount) {
-            for columnIndex: Int in self.frozenColumnsCount..<column {
-                offset += self.zoomModifiedWidth(self.layoutDelegate.collectionView(self.collectionView!, layout: self, widthOfColumnAtIndex: columnIndex))
-            }
+            offset += columnOffsets[column] - columnOffsets[self.frozenColumnsCount]
         }
 
+        let width = columnOffsets[column + 1] - columnOffsets[column]
+
         if scrollPosition.contains(.right) {
-            offset += self.zoomModifiedWidth(self.layoutDelegate.collectionView(self.collectionView!, layout: self, widthOfColumnAtIndex: column))
+            offset += width
         } else if scrollPosition.contains(.centeredHorizontally) {
-            offset += self.zoomModifiedWidth(self.layoutDelegate.collectionView(self.collectionView!, layout: self, widthOfColumnAtIndex: column)) / 2
+            offset += width / 2
         }
 
         return offset
     }
 
     func horizontalOffsetAtIndexPath(_ indexPath: IndexPath, atColumn column: Int) -> CGFloat {
-        var offset: CGFloat = 0.0
-
-        // TODO: column as key issues?
-
-        if (self.horizontalOffsetCache[column] != nil) {
-            /// Check Cache
-            offset = CGFloat((self.horizontalOffsetCache[column] as? NSNumber)!.floatValue)
-        } else {
-            if (column > 0) {
-                offset = self.horizontalOffsetForColumnAtIndex(column)
-            }
-
-            self.horizontalOffsetCache[column] = offset
-        }
+        var offset: CGFloat = self.horizontalOffsetForColumnAtIndex(column)
 
         // Frozen Columns
         if (column < self.frozenColumnsCount) {
@@ -637,34 +705,26 @@ class SwiftGridLayout: UICollectionViewLayout {
         return offset
     }
 
+    /// Natural x of a column, ignoring frozen column pinning.
     func horizontalOffsetForColumnAtIndex(_ column: Int) -> CGFloat {
-        var offset: CGFloat = 0.0
+        let columnOffsets = self.columnOffsets
 
-        for columnIndex: Int in 0..<column {
-            offset += self.zoomModifiedWidth(self.layoutDelegate.collectionView(self.collectionView!, layout: self, widthOfColumnAtIndex: columnIndex))
-        }
-
-        return offset
+        return columnOffsets[min(max(column, 0), columnOffsets.count - 1)]
     }
 
     func verticalOffset(for indexPath: IndexPath, atScrollPosition scrollPosition: UICollectionView.ScrollPosition) -> CGFloat {
-        var offset: CGFloat = 0.0
         let rowNumber: Int = indexPath.item / self.numberOfColumns()
+        let sectionOffsets = self.sectionOffsets
 
         // Add in previous section heights
-        for sectionIndex: Int in 0..<indexPath.section {
-            let sectionPath = IndexPath(item: 0, section: sectionIndex)
-            offset += self.heightOfSectionAtIndexPath(sectionPath)
-        }
+        var offset: CGFloat = sectionOffsets[indexPath.section] - sectionOffsets[0]
 
         // Add in current section row heights
-        if (indexPath.item > 0) {
-            offset += self.rowHeightSumToRow(rowNumber, atIndexPath: indexPath)
-        }
+        offset += self.rowHeightSumToRow(rowNumber, atIndexPath: indexPath)
 
         // Frozen Rows
         if self.frozenRowCounts[indexPath.section] > 0 {
-            let sumRowNumber = (rowNumber < self.frozenRowCounts[indexPath.section]) ? rowNumber : self.frozenRowCounts[indexPath.section]
+            let sumRowNumber = min(rowNumber, self.frozenRowCounts[indexPath.section])
             // If the section has frozen rows, subtract from the offset to make sure the row is visible.
             offset -= self.rowHeightSumToRow(sumRowNumber, atIndexPath: indexPath)
         }
@@ -680,116 +740,110 @@ class SwiftGridLayout: UICollectionViewLayout {
     }
 
     func verticalOffsetAtIndexPath(_ indexPath: IndexPath) -> CGFloat {
-        var offset: CGFloat = 0.0
         let rowNumber: Int = indexPath.item / self.numberOfColumns()
-
-        if (self.verticalOffsetCache[indexPath] != nil) {
-            /// Check Cache
-            offset = CGFloat((self.verticalOffsetCache[indexPath] as? NSNumber)!.floatValue)
-        } else {
-            // Add in header height
-            offset += self.supplementaryHeight(ofKind: SwiftGridElementKindHeader, at: indexPath)
-
-            // Add in previous section heights
-            for sectionIndex: Int in 0..<indexPath.section {
-                let sectionPath = IndexPath(item: 0, section: sectionIndex)
-                offset += self.heightOfSectionAtIndexPath(sectionPath)
-            }
-
-            // Add in section header height
-            offset += self.supplementaryHeight(ofKind: SwiftGridElementKindSectionHeader, at: indexPath)
-
-            // Add in current section row heights
-            if (indexPath.item > 0) {
-                offset += self.rowHeightSumToRow(rowNumber, atIndexPath: indexPath)
-            }
-
-            self.verticalOffsetCache[indexPath] = offset
-        }
+        let sectionHeaderHeight = self.supplementaryHeight(ofKind: SwiftGridElementKindSectionHeader, at: indexPath)
+        let rowOffset = self.rowHeightSumToRow(rowNumber, atIndexPath: indexPath)
+        var offset: CGFloat = self.sectionOffsets[indexPath.section] + sectionHeaderHeight + rowOffset
 
         // Frozen Rows
-        if rowNumber < self.frozenRowCounts[indexPath.section] {
+        let frozenRowCount = min(self.frozenRowCounts[indexPath.section], self.numberOfRowsInSection(indexPath.section))
+
+        if rowNumber < frozenRowCount {
             let headerHeight = self.supplementaryHeight(ofKind: SwiftGridElementKindHeader, at: indexPath)
-            let sectionHeaderHeight = self.supplementaryHeight(ofKind: SwiftGridElementKindSectionHeader, at: indexPath)
-            let rowOffset = self.rowHeightSumToRow(rowNumber, atIndexPath: indexPath)
-            let sectionHeaderOffset = self.stickySectionHeaders ? sectionHeaderHeight : 0.0
             /// If sticky headers are disabled, don't offset for their height
+            let sectionHeaderOffset = self.stickySectionHeaders ? sectionHeaderHeight : 0.0
             let contentOffset = self.collectionView!.contentOffset.y + headerHeight + sectionHeaderOffset + rowOffset
 
             if (contentOffset > offset) {
-                let sectionPath = IndexPath(item: 0, section: indexPath.section)
-                let sectionHeight = self.heightOfSectionAtIndexPath(sectionPath)
+                // Pinned rows stop where the block of frozen rows meets the
+                // section footer, so they never leave their section.
                 let sectionFooterHeight = self.supplementaryHeight(ofKind: SwiftGridElementKindSectionFooter, at: indexPath)
-                let rowHeight = self.itemSize(at: indexPath).height
-                var frozenRowIndex = self.frozenRowCounts[indexPath.section]
+                let frozenRowsBelow = self.rowHeightSumToRow(frozenRowCount, atIndexPath: indexPath) - rowOffset
+                let maxFrozenRowHeight = self.sectionOffsets[indexPath.section + 1] - sectionFooterHeight - frozenRowsBelow
 
-                if frozenRowIndex > self.numberOfRowsInSection(indexPath.section) {
-                    frozenRowIndex = self.numberOfRowsInSection(indexPath.section)
-                }
-
-                let maxFrozenRowHeight = offset + sectionHeight - sectionHeaderHeight - sectionFooterHeight - (CGFloat(frozenRowIndex) * rowHeight)
-
-                if (contentOffset > maxFrozenRowHeight) {
-                    offset = maxFrozenRowHeight
-                } else {
-                    offset = contentOffset
-                }
+                offset = min(contentOffset, maxFrozenRowHeight)
             }
         }
 
         return offset
     }
 
-    // TODO: Refactor?
-    func attributeStartAtOffset(_ offset: CGFloat, inSection section: Int, withStartItem startItem: Int, andMaxItems maxItems: Int) -> Int {
-        var min: Int = startItem
-        var mid: Int
-        var max: Int = maxItems
+    /// The first row of a section whose bottom lies below `offset`, measured
+    /// from the top of the section's first row. Returns the row count when
+    /// every row ends at or above `offset`.
+    func firstRow(endingBelow offset: CGFloat, inSection section: Int) -> Int {
+        let rowOffsets = self.rowOffsets(inSection: section)
 
-        while (min < max) {
-            mid = (min + max) / 2
-            let layoutAttributes = self.layoutAttributesForItem(at: IndexPath(item: mid, section: section))!
+        if offset < 0 {
 
-            if ((offset - layoutAttributes.frame.size.height) > layoutAttributes.frame.origin.y) {
-                min = mid + 1
+            return 0
+        }
+
+        return SwiftGridLayout.segmentIndex(containing: offset, in: rowOffsets) ?? (rowOffsets.count - 1)
+    }
+
+    /**
+     The segment of a list of running totals containing a value.
+
+     - Parameter value: The value to find.
+     - Parameter offsets: Running totals in ascending order, starting with the
+       start of the first segment and ending with the end of the last.
+     - Returns: The index `i` for which `offsets[i] <= value < offsets[i + 1]`,
+       skipping empty segments, or nil when the value lies outside them all.
+     */
+    static func segmentIndex(containing value: CGFloat, in offsets: [CGFloat]) -> Int? {
+        guard offsets.count > 1, value >= offsets[0], value < offsets[offsets.count - 1] else {
+
+            return nil
+        }
+
+        // Invariant: offsets[low] <= value < offsets[high].
+        var low = 0
+        var high = offsets.count - 1
+
+        while high - low > 1 {
+            let mid = (low + high) / 2
+
+            if offsets[mid] <= value {
+                low = mid
             } else {
-                max = mid - 1
+                high = mid
             }
         }
 
-        return min
+        return low
     }
 
     func heightOfSectionAtIndexPath(_ indexPath: IndexPath) -> CGFloat {
-        var height: CGFloat = 0.0
-        let rowCount: Int = self.numberOfRowsInSection(indexPath.section)
+        let sectionOffsets = self.sectionOffsets
 
-        // Add in section header height
-        height +=
-            self.supplementaryViewSize(
-                ofKind: SwiftGridElementKindSectionHeader, at: indexPath
-            ).height
-
-        // Add content Row Heights
-        height += self.rowHeightSumToRow(rowCount, atIndexPath: indexPath)
-
-        // Add in section footer height
-        height +=
-            self.supplementaryViewSize(
-                ofKind: SwiftGridElementKindSectionFooter, at: indexPath
-            ).height
-
-        return height
+        return sectionOffsets[indexPath.section + 1] - sectionOffsets[indexPath.section]
     }
 
+    /// Total height of a section's rows before `maxRow`, which is clamped to the
+    /// section's row count.
     func rowHeightSumToRow(_ maxRow: Int, atIndexPath indexPath: IndexPath) -> CGFloat {
-        var height: CGFloat = 0.0
+        let rowOffsets = self.rowOffsets(inSection: indexPath.section)
 
-        for row: Int in 0..<maxRow {
-            height += self.rowHeight(forRow: row, at: indexPath)
-        }
+        return rowOffsets[min(max(maxRow, 0), rowOffsets.count - 1)]
+    }
 
-        return height
+    // MARK: - Hit Testing
+
+    /**
+     The element drawn on top at a point, frozen rows, frozen columns and sticky
+     headers and footers included.
+
+     - Parameter point: A point in the collection view's content coordinates.
+     - Returns: The attributes of the topmost cell or supplementary view whose
+       frame contains the point, or nil if there is none.
+     */
+    func topmostAttributes(at point: CGPoint) -> UICollectionViewLayoutAttributes? {
+        let probe = CGRect(x: point.x, y: point.y, width: 1, height: 1)
+
+        return (self.layoutAttributesForElements(in: probe) ?? [])
+            .filter { $0.frame.contains(point) }
+            .max { $0.zIndex < $1.zIndex }
     }
 
     /// Applies the zoom scale to a width, which only scales when the zoom axis

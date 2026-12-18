@@ -518,18 +518,107 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
     }
 
     /**
-     Get the item indexPath based on the provided point
-     - Parameter point: `CGPoint` to search for
-     - Returns: The indexPath for the appropriate item if it exists
+     Get the cell indexPath at the provided point.
+
+     The point is in the grid's content coordinates, the space
+     `location(for:)` returns and `rectForCell(at:)` uses. It may lie anywhere
+     in the content, including outside the visible area. Frozen rows and
+     columns are found where they are pinned. A point covered by a header or
+     footer returns nil: use `indexPathForSupplementaryView(at:)` for those.
+
+     - Parameter point: `CGPoint` to search for, in content coordinates
+     - Returns: The indexPath for the cell drawn at the point, if any
      */
     open func indexPathForItem(at point: CGPoint) -> IndexPath? {
-        if let cvIndexPath: IndexPath = collectionView.indexPathForItem(at: point) {
-            let convertedPath: IndexPath = convertCVIndexPathToSGIndexPath(cvIndexPath)
+        guard dataSource != nil, let attributes = sgCollectionViewLayout.topmostAttributes(at: point), attributes.representedElementCategory == .cell else {
 
-            return convertedPath
+            return nil
         }
-        // Look at nearest path?
-        return nil
+
+        return convertCVIndexPathToSGIndexPath(attributes.indexPath)
+    }
+
+    /**
+     Get the header or footer view at the provided point.
+
+     The point is in the grid's content coordinates, as for
+     `indexPathForItem(at:)`. Sticky headers and footers are found where they
+     are pinned.
+
+     - Parameter point: `CGPoint` to search for, in content coordinates
+     - Returns: The element kind (`SwiftGridElementKind...`) and indexPath of
+       the header or footer drawn at the point, or nil if a cell or nothing is
+       there. The indexPath matches the one passed to the data source for the
+       view; for a grouped header its column is the grouping index.
+     */
+    open func indexPathForSupplementaryView(at point: CGPoint) -> (kind: String, indexPath: IndexPath)? {
+        guard dataSource != nil, let attributes = sgCollectionViewLayout.topmostAttributes(at: point),
+            attributes.representedElementCategory == .supplementaryView,
+            let kind = attributes.representedElementKind
+        else {
+
+            return nil
+        }
+
+        return (kind, convertCVIndexPathToSGIndexPath(attributes.indexPath))
+    }
+
+    /**
+     Get the frame of a cell, whether or not it is visible.
+
+     The frame is in the grid's content coordinates, as for
+     `indexPathForItem(at:)`. Frozen rows and columns are given where they are
+     currently pinned. Convert it with `collectionView` as the source view to
+     place it in another view, for example as a menu's target rect.
+
+     - Parameter indexPath: Swift Grid index path of the cell
+     - Returns: The cell's frame, or nil if the index path is outside the grid
+     */
+    open func rectForCell(at indexPath: IndexPath) -> CGRect? {
+        guard isValidCellIndexPath(indexPath) else {
+
+            return nil
+        }
+
+        return sgCollectionViewLayout.layoutAttributesForItem(at: reverseIndexPathConversion(indexPath))?.frame
+    }
+
+    /**
+     Get the frame of a whole row, across every column, whether or not it is
+     visible.
+
+     The frame is in the grid's content coordinates, as for
+     `rectForCell(at:)`, and spans the full content width. A frozen row is
+     given where it is currently pinned.
+
+     - Parameter indexPath: Swift Grid index path in the row. The column is
+       ignored.
+     - Returns: The row's frame, or nil if the row is outside the grid
+     */
+    open func rectForRow(at indexPath: IndexPath) -> CGRect? {
+        guard indexPath.count == 3 else {
+
+            return nil
+        }
+
+        let firstCell = IndexPath(forSGRow: indexPath.sgRow, atColumn: 0, inSection: indexPath.sgSection)
+
+        guard let cellFrame = rectForCell(at: firstCell) else {
+
+            return nil
+        }
+
+        return CGRect(x: 0, y: cellFrame.minY, width: sgCollectionViewLayout.collectionViewContentSize.width, height: cellFrame.height)
+    }
+
+    fileprivate func isValidCellIndexPath(_ indexPath: IndexPath) -> Bool {
+        guard dataSource != nil, indexPath.count == 3, indexPath.sgSection >= 0, indexPath.sgSection < sgSectionCount else {
+
+            return false
+        }
+
+        return indexPath.sgColumn >= 0 && indexPath.sgColumn < sgColumnCount
+            && indexPath.sgRow >= 0 && indexPath.sgRow < numberOfRowsInSection(indexPath.sgSection)
     }
 
     /**
