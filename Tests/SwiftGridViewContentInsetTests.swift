@@ -32,7 +32,7 @@ import UIKit
 @MainActor
 @Suite struct SwiftGridViewContentInsetTests {
 
-    private static let inset = UIEdgeInsets(top: 64, left: 44, bottom: 34, right: 44)
+    private nonisolated static let inset = UIEdgeInsets(top: 64, left: 44, bottom: 34, right: 44)
 
     @MainActor private struct Fixture {
         let grid: SwiftGridView
@@ -284,6 +284,59 @@ import UIKit
         fixture.grid.scrollToCellAtIndexPath(IndexPath(forSGRow: 0, atColumn: column, inSection: 0), atScrollPosition: .left, animated: false)
 
         #expect(fixture.contentOffset.x == offsetX)
+    }
+
+    // MARK: Scroll positions
+
+    /// The area left for scrolling cells: the visible area less the inset,
+    /// the pinned grid header, section header and any frozen rows or columns
+    /// above or before it, and the sticky grid footer below it.
+    private func freeArea(_ fixture: Fixture, frozenWidth: CGFloat, frozenHeight: CGFloat) -> CGRect {
+        let grid = fixture.grid.collectionView!
+        let visible = CGRect(origin: grid.contentOffset, size: grid.bounds.size).inset(by: grid.adjustedContentInset)
+        let top = fixture.delegate.gridHeaderHeight + fixture.delegate.sectionHeaderHeight + frozenHeight
+
+        return visible.inset(by: UIEdgeInsets(top: top, left: frozenWidth, bottom: fixture.delegate.gridFooterHeight, right: 0))
+    }
+
+    /// `.bottom` and `.right` put the cell's far edge at the far edge of the
+    /// free area, and the centred positions centre it there, with or without
+    /// an inset and frozen rows and columns. Centred, the offset can fall
+    /// between pixels, and UIKit rounds it to the nearest one.
+    @Test(arguments: [(UIEdgeInsets.zero, 0), (Self.inset, 0), (Self.inset, 1), (Self.inset, 2)] as [(UIEdgeInsets, Int)])
+    func scrollPositionsPlaceTheCellInTheFreeArea(inset: UIEdgeInsets, frozen: Int) {
+        let fixture = makeGrid(frozenColumns: frozen, frozenRows: frozen, inset: inset)
+        let columns = fixture.dataSource.columns
+        let target = IndexPath(forSGRow: 20, atColumn: 5, inSection: 0)
+        let frozenWidth = (0..<frozen).reduce(CGFloat(0)) { $0 + fixture.delegate.columnWidth($1) }
+        let frozenHeight = (0..<frozen).reduce(CGFloat(0)) { $0 + fixture.delegate.rowHeight($1) }
+
+        for position: UICollectionView.ScrollPosition in [.bottom, .centeredVertically, .right, .centeredHorizontally] {
+            fixture.grid.scrollToCellAtIndexPath(target, atScrollPosition: position, animated: false)
+            fixture.grid.layoutIfNeeded()
+
+            let cell = fixture.frame(ofItem: 20 * columns + 5)
+            let free = freeArea(fixture, frozenWidth: frozenWidth, frozenHeight: frozenHeight)
+
+            switch position {
+            case .bottom: #expect(cell.maxY == free.maxY, "bottom")
+            case .centeredVertically: #expect(abs(cell.midY - free.midY) < 0.5, "centeredVertically")
+            case .right: #expect(cell.maxX == free.maxX, "right")
+            default: #expect(abs(cell.midX - free.midX) < 0.5, "centeredHorizontally")
+            }
+        }
+    }
+
+    /// A frozen column or row is always on screen, so scrolling to it moves
+    /// nothing past the start, whatever the position.
+    @Test func scrollingToAFrozenCellStaysAtTheStart() {
+        let fixture = makeGrid(frozenColumns: 1, frozenRows: 1)
+
+        for position: UICollectionView.ScrollPosition in [.bottom, .centeredVertically, .right, .centeredHorizontally] {
+            fixture.grid.scrollToCellAtIndexPath(IndexPath(forSGRow: 0, atColumn: 0, inSection: 0), atScrollPosition: position, animated: false)
+
+            #expect(fixture.contentOffset == CGPoint(x: -Self.inset.left, y: -Self.inset.top), "\(position)")
+        }
     }
 
     // MARK: Reloading

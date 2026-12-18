@@ -756,24 +756,31 @@ class SwiftGridLayout: UICollectionViewLayout {
         return self.layoutDelegate.collectionView(self.collectionView!, layout: self, widthOfColumnAtIndex: column)
     }
 
+    /// x the left of the visible area should scroll to for the column to sit
+    /// at `scrollPosition` in the width the frozen columns leave free.
     func horizontalOffset(for indexPath: IndexPath, atColumn column: Int, atScrollPosition scrollPosition: UICollectionView.ScrollPosition) -> CGFloat {
-        let columnOffsets = self.columnOffsets
-        var offset: CGFloat = 0.0
+        // A frozen column is always on screen.
+        guard column >= self.frozenColumnsCount else {
 
-        // Measured from the first unfrozen column, which the frozen ones cover.
-        if (column > self.frozenColumnsCount) {
-            offset += columnOffsets[column] - columnOffsets[self.frozenColumnsCount]
+            return 0
         }
 
+        let columnOffsets = self.columnOffsets
+        let frozenWidth = columnOffsets[self.frozenColumnsCount] - columnOffsets[0]
+        // With the column just right of the frozen ones, which cover the rest.
+        let leading = columnOffsets[column] - frozenWidth
         let width = columnOffsets[column + 1] - columnOffsets[column]
+        let slack = self.unobscuredVisibleRect.width - frozenWidth - width
 
         if scrollPosition.contains(.right) {
-            offset += width
+
+            return leading - slack
         } else if scrollPosition.contains(.centeredHorizontally) {
-            offset += width / 2
+
+            return leading - slack / 2
         }
 
-        return offset
+        return leading
     }
 
     func horizontalOffsetAtIndexPath(_ indexPath: IndexPath, atColumn column: Int) -> CGFloat {
@@ -816,11 +823,25 @@ class SwiftGridLayout: UICollectionViewLayout {
             offset -= self.rowHeightSumToRow(sumRowNumber, atIndexPath: indexPath)
         }
 
-        // Adjust for item scroll position
+        // A frozen row is always on screen; the rest sit at `scrollPosition`
+        // in the height left between what is pinned above and the footer.
+        guard rowNumber >= self.frozenRowCounts[indexPath.section] else {
+
+            return offset
+        }
+
+        let sectionHeaderHeight = self.supplementaryHeight(ofKind: SwiftGridElementKindSectionHeader, at: indexPath)
+        let rowY = sectionOffsets[indexPath.section] + sectionHeaderHeight + self.rowHeightSumToRow(rowNumber, atIndexPath: indexPath)
+        let pinnedAbove = rowY - offset
+        let pinnedBelow = self.stickyGridFooter ? self.supplementaryHeight(ofKind: SwiftGridElementKindFooter, at: IndexPath(item: 0, section: 0)) : 0
+        let slack = self.unobscuredVisibleRect.height - pinnedAbove - pinnedBelow - self.rowHeight(forRow: rowNumber, at: indexPath)
+
         if scrollPosition.contains(.bottom) {
-            offset += self.rowHeight(forRow: rowNumber, at: indexPath)
+
+            return offset - slack
         } else if scrollPosition.contains(.centeredVertically) {
-            offset += self.rowHeight(forRow: rowNumber, at: indexPath) / 2
+
+            return offset - slack / 2
         }
 
         return offset
