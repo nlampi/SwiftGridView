@@ -87,8 +87,14 @@ open class SwiftGridReusableView: UICollectionReusableView {
         }
     }
 
-    /// Add custom subviews to the reusable view's content view.
+    /// Add custom subviews to the reusable view's content view. For a full
+    /// width header or footer reaching under a side inset, such as edge to edge
+    /// on a phone in landscape, it is inset to keep clear of it; the background
+    /// views still fill the whole view.
     open var contentView: UIView = UIView()
+
+    fileprivate var contentViewLeading: NSLayoutConstraint?
+    fileprivate var contentViewTrailing: NSLayoutConstraint?
 
     /// The background view is a subview behind all other views.
     @IBOutlet open var backgroundView: UIView? {
@@ -168,10 +174,11 @@ open class SwiftGridReusableView: UICollectionReusableView {
         self.addSubview(self.contentView)
 
         let views = ["cV": self.contentView]
-        self.addConstraints(
-            NSLayoutConstraint.constraints(
-                withVisualFormat: "H:|[cV]|",
-                options: NSLayoutConstraint.FormatOptions.directionLeftToRight, metrics: nil, views: views))
+        let leading = self.contentView.leftAnchor.constraint(equalTo: self.leftAnchor)
+        let trailing = self.rightAnchor.constraint(equalTo: self.contentView.rightAnchor)
+        NSLayoutConstraint.activate([leading, trailing])
+        self.contentViewLeading = leading
+        self.contentViewTrailing = trailing
         self.addConstraints(
             NSLayoutConstraint.constraints(
                 withVisualFormat: "V:|[cV]|",
@@ -229,6 +236,18 @@ open class SwiftGridReusableView: UICollectionReusableView {
 
     /// Called before instance is returned from the reuse queue.
     /// Subclasses must call super.
+    /// Internal to SwiftGridView: insets the content view as the layout asks.
+    open override func apply(_ layoutAttributes: UICollectionViewLayoutAttributes) {
+        super.apply(layoutAttributes)
+
+        let insets = (layoutAttributes as? SwiftGridLayoutAttributes)?.contentInsets ?? .zero
+
+        if self.contentViewLeading?.constant != insets.left || self.contentViewTrailing?.constant != insets.right {
+            self.contentViewLeading?.constant = insets.left
+            self.contentViewTrailing?.constant = insets.right
+        }
+    }
+
     open override func prepareForReuse() {
         super.prepareForReuse()
 

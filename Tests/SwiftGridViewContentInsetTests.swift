@@ -168,19 +168,65 @@ import UIKit
         #expect(fixture.frame(ofKind: SwiftGridElementKindSectionHeader).minX == 200)
     }
 
-    @Test(arguments: [0, 200, 460 + 88] as [CGFloat])
-    func fullWidthViewsSpanTheSafeArea(scrollX: CGFloat) {
+    /// A full-width view covers what the rows cover: the visible bounds, under
+    /// the side insets too, but no further than the columns. Its content view
+    /// is inset by the part under each side inset.
+    @Test(
+        arguments: [
+            (0, 0, 276, 0, 44),  // At rest: the content starts at the left inset.
+            (200, 156, 320, 44, 44),  // Scrolled: rows reach under both side insets.
+            (548, 504, 276, 44, 0),  // At the end: the content stops at the right inset.
+        ] as [(CGFloat, CGFloat, CGFloat, CGFloat, CGFloat)])
+    func fullWidthViewsSpanWhatTheRowsSpan(scrollX: CGFloat, minX: CGFloat, width: CGFloat, leftInset: CGFloat, rightInset: CGFloat) throws {
         let fixture = makeGrid(fullWidth: true)
         fixture.scroll(toShow: CGPoint(x: scrollX, y: 500))
 
-        let safeWidth = 320 - inset.left - inset.right
-
         for kind in [SwiftGridElementKindSectionHeader, SwiftGridElementKindFooter] {
-            let frame = fixture.frame(ofKind: kind)
+            let attributes = try #require(
+                fixture.grid.collectionView.collectionViewLayout.layoutAttributesForSupplementaryView(ofKind: kind, at: IndexPath(item: 0, section: 0))
+                    as? SwiftGridLayoutAttributes)
 
-            #expect(frame.minX == scrollX, "\(kind)")
-            #expect(frame.width == safeWidth, "\(kind)")
+            #expect(attributes.frame.minX == minX, "\(kind)")
+            #expect(attributes.frame.width == width, "\(kind)")
+            #expect(attributes.contentInsets == UIEdgeInsets(top: 0, left: leftInset, bottom: 0, right: rightInset), "\(kind)")
         }
+    }
+
+    /// A reusable view insets its content view as its attributes ask, leaving
+    /// its background the full width.
+    @Test func reusableViewInsetsItsContentView() {
+        let view = SwiftGridReusableView(frame: CGRect(x: 0, y: 0, width: 320, height: 25))
+        view.backgroundView = UIView()
+        let attributes = SwiftGridLayoutAttributes(forSupplementaryViewOfKind: SwiftGridElementKindFooter, with: IndexPath(item: 0, section: 0))
+        attributes.frame = view.frame
+        attributes.contentInsets = UIEdgeInsets(top: 0, left: 44, bottom: 0, right: 30)
+
+        view.apply(attributes)
+        view.layoutIfNeeded()
+
+        #expect(view.contentView.frame == CGRect(x: 44, y: 0, width: 246, height: 25))
+        #expect(view.backgroundView?.frame == view.bounds)
+
+        // Reused for a view with no inset, it fills the view again.
+        view.apply(SwiftGridLayoutAttributes(forSupplementaryViewOfKind: SwiftGridElementKindFooter, with: IndexPath(item: 0, section: 0)))
+        view.layoutIfNeeded()
+
+        #expect(view.contentView.frame == view.bounds)
+    }
+
+    /// Attributes that differ only in their content insets are not equal, so
+    /// the collection view reapplies them when only the insets change.
+    @Test func contentInsetsTakePartInEquality() throws {
+        let path = IndexPath(item: 0, section: 0)
+        let first = SwiftGridLayoutAttributes(forSupplementaryViewOfKind: SwiftGridElementKindFooter, with: path)
+        let second = try #require(first.copy() as? SwiftGridLayoutAttributes)
+
+        #expect(first == second)
+
+        second.contentInsets.left = 44
+
+        #expect(first != second)
+        #expect((second.copy() as? SwiftGridLayoutAttributes)?.contentInsets.left == 44)
     }
 
     // MARK: Reloading

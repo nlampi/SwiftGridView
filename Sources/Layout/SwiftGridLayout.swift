@@ -315,6 +315,11 @@ class SwiftGridLayout: UICollectionViewLayout {
 
     // MARK: - Collection View Layout Overrides
 
+    override class var layoutAttributesClass: AnyClass {
+
+        return SwiftGridLayoutAttributes.self
+    }
+
     override var collectionViewContentSize: CGSize {
 
         return self.sgLayoutSize
@@ -606,8 +611,7 @@ class SwiftGridLayout: UICollectionViewLayout {
     }
 
     func layoutAttributesForFooterAtIndexPath(_ indexPath: IndexPath) -> UICollectionViewLayoutAttributes! {
-        let attributes: UICollectionViewLayoutAttributes = UICollectionViewLayoutAttributes(
-            forSupplementaryViewOfKind: SwiftGridElementKindFooter, with: indexPath)
+        let attributes = SwiftGridLayoutAttributes(forSupplementaryViewOfKind: SwiftGridElementKindFooter, with: indexPath)
         var yOffset: CGFloat = self.sgLayoutSize.height  // At the end of the content
         let viewSize: CGSize = self.supplementaryViewSize(ofKind: SwiftGridElementKindFooter, at: indexPath)
 
@@ -623,14 +627,14 @@ class SwiftGridLayout: UICollectionViewLayout {
         let horizontal = self.horizontalFrame(ofKind: SwiftGridElementKindFooter, inSection: 0, at: indexPath, width: viewSize.width)
 
         attributes.frame = CGRect(x: horizontal.x, y: yOffset, width: horizontal.width, height: viewSize.height)
+        attributes.contentInsets = self.contentInsets(ofKind: SwiftGridElementKindFooter, inSection: 0, frame: attributes.frame)
         attributes.zIndex = Int.max - indexPath.item  // FIXME: Something better?
 
         return attributes
     }
 
     func layoutAttributesForSectionHeaderAtIndexPath(_ indexPath: IndexPath) -> UICollectionViewLayoutAttributes! {
-        let attributes: UICollectionViewLayoutAttributes = UICollectionViewLayoutAttributes(
-            forSupplementaryViewOfKind: SwiftGridElementKindSectionHeader, with: indexPath)
+        let attributes = SwiftGridLayoutAttributes(forSupplementaryViewOfKind: SwiftGridElementKindSectionHeader, with: indexPath)
         var yOffset: CGFloat = 0.0
         let viewSize: CGSize = self.supplementaryViewSize(ofKind: SwiftGridElementKindSectionHeader, at: indexPath)
 
@@ -657,14 +661,14 @@ class SwiftGridLayout: UICollectionViewLayout {
         let horizontal = self.horizontalFrame(ofKind: SwiftGridElementKindSectionHeader, inSection: indexPath.section, at: indexPath, width: viewSize.width)
 
         attributes.frame = CGRect(x: horizontal.x, y: yOffset, width: horizontal.width, height: viewSize.height)
+        attributes.contentInsets = self.contentInsets(ofKind: SwiftGridElementKindSectionHeader, inSection: indexPath.section, frame: attributes.frame)
         attributes.zIndex = Int.max - indexPath.item - 1  // FIXME: Something better?
 
         return attributes
     }
 
     func layoutAttributesForSectionFooterAtIndexPath(_ indexPath: IndexPath) -> UICollectionViewLayoutAttributes! {
-        let attributes: UICollectionViewLayoutAttributes = UICollectionViewLayoutAttributes(
-            forSupplementaryViewOfKind: SwiftGridElementKindSectionFooter, with: indexPath)
+        let attributes = SwiftGridLayoutAttributes(forSupplementaryViewOfKind: SwiftGridElementKindSectionFooter, with: indexPath)
         var yOffset: CGFloat = 0.0
         let viewSize: CGSize = self.supplementaryViewSize(ofKind: SwiftGridElementKindSectionFooter, at: indexPath)
 
@@ -682,6 +686,7 @@ class SwiftGridLayout: UICollectionViewLayout {
         let horizontal = self.horizontalFrame(ofKind: SwiftGridElementKindSectionFooter, inSection: indexPath.section, at: indexPath, width: viewSize.width)
 
         attributes.frame = CGRect(x: horizontal.x, y: yOffset, width: horizontal.width, height: viewSize.height)
+        attributes.contentInsets = self.contentInsets(ofKind: SwiftGridElementKindSectionFooter, inSection: indexPath.section, frame: attributes.frame)
         attributes.zIndex = Int.max - indexPath.item - 2  // FIXME: Something better?
 
         return attributes
@@ -690,18 +695,35 @@ class SwiftGridLayout: UICollectionViewLayout {
     // MARK: - Private Methods
 
     /// x and width of a view in a row of headers or footers: those of its
-    /// column, or of the visible area when the row spans the full width. A full
-    /// width view stays put while the grid scrolls sideways, as frozen columns
-    /// do, and is never wider than the columns.
+    /// column, or, when the row spans the full width, of the columns that are
+    /// on screen. A full width view stays put while the grid scrolls sideways
+    /// and covers just what the rows around it cover: the visible bounds, side
+    /// insets included, clipped to the columns. Its own safe area tells its
+    /// content where the insets are.
     func horizontalFrame(ofKind kind: String, inSection section: Int, at indexPath: IndexPath, width: CGFloat) -> (x: CGFloat, width: CGFloat) {
         guard self.span(ofKind: kind, inSection: section) == .fullWidth else {
 
             return (self.horizontalOffsetAtIndexPath(indexPath, atColumn: indexPath.item), self.zoomModifiedWidth(width))
         }
 
+        let bounds = self.collectionView!.bounds
+        let minX = max(bounds.minX, 0)
+        let maxX = min(bounds.maxX, self.sgLayoutSize.width)
+
+        return (minX, max(maxX - minX, 0))
+    }
+
+    /// How far a full width view's content keeps in from its edges: the part of
+    /// its frame under a side inset. Zero for every other view.
+    func contentInsets(ofKind kind: String, inSection section: Int, frame: CGRect) -> UIEdgeInsets {
+        guard self.span(ofKind: kind, inSection: section) == .fullWidth else {
+
+            return .zero
+        }
+
         let visibleRect = self.unobscuredVisibleRect
 
-        return (max(visibleRect.minX, 0), min(visibleRect.width, self.sgLayoutSize.width))
+        return UIEdgeInsets(top: 0, left: max(visibleRect.minX - frame.minX, 0), bottom: 0, right: max(frame.maxX - visibleRect.maxX, 0))
     }
 
     /// The visible area, in content coordinates, less the collection view's
