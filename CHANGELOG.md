@@ -2,6 +2,16 @@
 All notable changes to this project will be documented in this file.
 
 --- 
+## [Unreleased]
+Sizing to content and unpinned grid headers and footers ([#66](https://github.com/nlampi/SwiftGridView/issues/66), part of [#64](https://github.com/nlampi/SwiftGridView/issues/64)). Backwards compatible.
+
+### Added
+- `sizesToFitContentHeight`, default false, makes the grid report the height of its content as its `intrinsicContentSize` and from `sizeThatFits(_:)`, updating it as rows are added or removed and as the zoom changes. Under Auto Layout, or in SwiftUI through `SwiftGrid`, the grid then shows every row and scrolls horizontally only ([#66](https://github.com/nlampi/SwiftGridView/issues/66)). Every row's cells are created, so it suits grids of modest size.
+- `stickyGridHeader` and `stickyGridFooter`, both default true, matching `stickySectionHeaders`. Set to false, the grid header (grouped headers included) scrolls off with the content, and the grid footer sits after the last section rather than pinned to the bottom ([#64](https://github.com/nlampi/SwiftGridView/issues/64)). Sticky section headers and frozen rows pin to the top in place of a header that scrolls away, and `scrollToCellAtIndexPath(_:atScrollPosition:animated:)` leaves no gap for it.
+
+### Fixed
+- `reloadData(false)` kept the content height it had before the reload, so rows or sections added or removed while keeping the zoom left the grid too long or cut it short.
+
 ## [1.2.0](https://github.com/nlampi/SwiftGridView/releases/tag/1.2.0) (2026-12-18)
 Reliable hit-testing and geometry ([#41](https://github.com/nlampi/SwiftGridView/issues/41)). Backwards compatible.
 

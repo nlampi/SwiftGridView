@@ -19,7 +19,7 @@ Both are dequeued and reused exactly as in `UICollectionView`. Register your cla
 
 These are separate concepts — do not conflate them:
 
-- A **grid header** (and **grid footer**) spans the top (or bottom) of the entire grid, organized per column. It pins above all sections. Provided by ``SwiftGridViewDataSource/dataGridView(_:gridHeaderViewForColumn:)``.
+- A **grid header** (and **grid footer**) spans the top (or bottom) of the entire grid, organized per column. By default it stays pinned to the top (or bottom) of the visible area while the grid scrolls; set ``SwiftGridView/SwiftGridView/stickyGridHeader`` or ``SwiftGridView/SwiftGridView/stickyGridFooter`` to false to have it scroll with the content instead. Provided by ``SwiftGridViewDataSource/dataGridView(_:gridHeaderViewForColumn:)``.
 - A **section header** (and **section footer**) belongs to a single section and can stick while that section scrolls. Provided by ``SwiftGridViewDataSource/dataGridView(_:sectionHeaderCellAtIndexPath:)``.
 - A **grouped header** spans a contiguous group of columns, sitting above the per-column grid header. Provided by ``SwiftGridViewDataSource/dataGridView(_:groupedHeaderViewFor:at:)`` when you return column groupings.
 

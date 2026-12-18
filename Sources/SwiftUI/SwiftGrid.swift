@@ -66,6 +66,19 @@ import UIKit
  would fight the user, and adding a gesture recognizer would add another one. Plain assignments such as
  `zoomAxis` are safe to repeat because writing the same value again does nothing.
 
+ To show every row and scroll horizontally only, turn on `sizesToFitContentHeight` in `configure`. The grid then
+ reports its content height as its ideal height, and SwiftUI sizes it to match, growing as rows are added. It
+ still fills the width it is offered.
+
+ ```swift
+ ScrollView {
+     SwiftGrid(dataSource: model, delegate: model, reloadToken: model.version) { gridView in
+         gridView.register(MyCell.self, forCellWithReuseIdentifier: MyCell.reuseIdentifier())
+         gridView.sizesToFitContentHeight = true
+     }
+ }
+ ```
+
  Take care with properties the user also drives by gesture. Writing `zoomScale` from state on every update
  fights a pinch unless that state is kept current from `dataGridView(_:didChangeZoomScale:)`, since the
  stale value is reapplied on the next update.

@@ -196,6 +196,12 @@ class SwiftGridLayout: UICollectionViewLayout {
     // MARK: - Public Variables
 
     var stickySectionHeaders: Bool = true
+    var stickyGridHeader: Bool = true
+    var stickyGridFooter: Bool = true
+
+    /// Called once the cached content size has been rebuilt at the current zoom,
+    /// when the layout is consistent and safe to read back.
+    var contentSizeMayHaveChanged: (() -> Void)?
 
     /// Axis (or axes) affected by `zoomScale`.
     var zoomAxis: SwiftGridZoomAxis = .horizontal {
@@ -252,6 +258,7 @@ class SwiftGridLayout: UICollectionViewLayout {
         _sgLayoutSize = CGSize(width: totalWidth, height: totalHeight)
 
         self.invalidateLayout()
+        self.contentSizeMayHaveChanged?()
     }
 
     func resetCachedParameters(_ resetSize: Bool = true) {  // Rename?
@@ -521,7 +528,7 @@ class SwiftGridLayout: UICollectionViewLayout {
         let attributes: UICollectionViewLayoutAttributes = UICollectionViewLayoutAttributes(
             forSupplementaryViewOfKind: SwiftGridElementKindHeader, with: indexPath)
         let xOffset: CGFloat = self.horizontalOffsetAtIndexPath(indexPath, atColumn: indexPath.item)
-        var yOffset: CGFloat = (self.collectionView!.contentOffset.y > 0) ? self.collectionView!.contentOffset.y : 0.0  // Sticky grid header
+        var yOffset: CGFloat = self.gridHeaderOffset
         var viewSize: CGSize = self.supplementaryViewSize(ofKind: SwiftGridElementKindHeader, at: indexPath)
 
         // FIXME: Sticky header
@@ -546,7 +553,7 @@ class SwiftGridLayout: UICollectionViewLayout {
         let firstColumn = min(max(grouping[0], 0), columnOffsets.count - 1)
         let lastColumn = min(max(grouping[1], firstColumn), columnOffsets.count - 2)
         let xOffset: CGFloat = self.horizontalOffsetAtIndexPath(indexPath, atColumn: firstColumn)
-        let yOffset: CGFloat = (self.collectionView!.contentOffset.y > 0) ? self.collectionView!.contentOffset.y : 0.0  // Sticky grid header
+        let yOffset: CGFloat = self.gridHeaderOffset
         let height = self.supplementaryViewSize(ofKind: SwiftGridElementKindGroupedHeader, at: indexPath).height / 2
 
         // The grouping's edges are its columns' own edges, so it spans exactly
@@ -579,16 +586,13 @@ class SwiftGridLayout: UICollectionViewLayout {
         let attributes: UICollectionViewLayoutAttributes = UICollectionViewLayoutAttributes(
             forSupplementaryViewOfKind: SwiftGridElementKindFooter, with: indexPath)
         let xOffset: CGFloat = self.horizontalOffsetAtIndexPath(indexPath, atColumn: indexPath.item)
-        var yOffset: CGFloat = self.sgLayoutSize.height  // Not sticky footer
+        var yOffset: CGFloat = self.sgLayoutSize.height  // At the end of the content
         let viewSize: CGSize = self.supplementaryViewSize(ofKind: SwiftGridElementKindFooter, at: indexPath)
 
-        if (self.collectionView!.frame.size.height > self.sgLayoutSize.height) {
-            yOffset = self.sgLayoutSize.height
-        } else {
-            yOffset = self.collectionView!.frame.size.height
+        if self.stickyGridFooter {
+            // At the bottom of the visible area, or of the content if that ends sooner.
+            yOffset = min(self.collectionView!.frame.size.height, self.sgLayoutSize.height) + self.collectionView!.contentOffset.y
         }
-
-        yOffset += self.collectionView!.contentOffset.y  // Sticky footer
 
         // FIXME: Seems to be off by a pixel at times
         yOffset -= self.supplementaryHeight(ofKind: SwiftGridElementKindFooter, at: indexPath)
@@ -615,7 +619,7 @@ class SwiftGridLayout: UICollectionViewLayout {
             yOffset += self.heightOfSectionAtIndexPath(sectionPath)
         }
 
-        let contentOffset = self.collectionView!.contentOffset.y + headerHeight
+        let contentOffset = self.collectionView!.contentOffset.y + self.pinnedGridHeaderHeight
         if (self.stickySectionHeaders && contentOffset > yOffset) {
             let sectionHeight = self.heightOfSectionAtIndexPath(indexPath)
 
@@ -718,8 +722,9 @@ class SwiftGridLayout: UICollectionViewLayout {
         let rowNumber: Int = indexPath.item / self.numberOfColumns()
         let sectionOffsets = self.sectionOffsets
 
-        // Add in previous section heights
-        var offset: CGFloat = sectionOffsets[indexPath.section] - sectionOffsets[0]
+        // Add in previous section heights, leaving room for a grid header that
+        // stays pinned over the top of the visible area
+        var offset: CGFloat = sectionOffsets[indexPath.section] - self.pinnedGridHeaderHeight
 
         // Add in current section row heights
         offset += self.rowHeightSumToRow(rowNumber, atIndexPath: indexPath)
@@ -741,6 +746,20 @@ class SwiftGridLayout: UICollectionViewLayout {
         return offset
     }
 
+    /// y of the grid header: pinned to the top of the visible area when sticky,
+    /// otherwise at the top of the content.
+    var gridHeaderOffset: CGFloat {
+
+        return self.stickyGridHeader ? max(self.collectionView!.contentOffset.y, 0) : 0
+    }
+
+    /// Height of the grid header pinned over the top of the visible area, under
+    /// which sticky section headers and frozen rows pin. None when it scrolls away.
+    var pinnedGridHeaderHeight: CGFloat {
+
+        return self.stickyGridHeader ? self.supplementaryHeight(ofKind: SwiftGridElementKindHeader, at: IndexPath(item: 0, section: 0)) : 0
+    }
+
     func verticalOffsetAtIndexPath(_ indexPath: IndexPath) -> CGFloat {
         let rowNumber: Int = indexPath.item / self.numberOfColumns()
         let sectionHeaderHeight = self.supplementaryHeight(ofKind: SwiftGridElementKindSectionHeader, at: indexPath)
@@ -751,10 +770,9 @@ class SwiftGridLayout: UICollectionViewLayout {
         let frozenRowCount = min(self.frozenRowCounts[indexPath.section], self.numberOfRowsInSection(indexPath.section))
 
         if rowNumber < frozenRowCount {
-            let headerHeight = self.supplementaryHeight(ofKind: SwiftGridElementKindHeader, at: indexPath)
             /// If sticky headers are disabled, don't offset for their height
             let sectionHeaderOffset = self.stickySectionHeaders ? sectionHeaderHeight : 0.0
-            let contentOffset = self.collectionView!.contentOffset.y + headerHeight + sectionHeaderOffset + rowOffset
+            let contentOffset = self.collectionView!.contentOffset.y + self.pinnedGridHeaderHeight + sectionHeaderOffset + rowOffset
 
             if (contentOffset > offset) {
                 // Pinned rows stop where the block of frozen rows meets the

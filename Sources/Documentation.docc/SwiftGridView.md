@@ -39,6 +39,13 @@ New to the component? Start with <doc:GridAnatomy> to learn the vocabulary the r
 - ``SwiftGridViewDataSource``
 - ``SwiftGridViewDelegate``
 
+### Sizing and Pinning
+
+- ``SwiftGridView/SwiftGridView/sizesToFitContentHeight``
+- ``SwiftGridView/SwiftGridView/stickyGridHeader``
+- ``SwiftGridView/SwiftGridView/stickyGridFooter``
+- ``SwiftGridView/SwiftGridView/stickySectionHeaders``
+
 ### Hit-Testing and Geometry
 
 Points and rects are in the grid's content coordinates, the space ``SwiftGridView/SwiftGridView/location(for:)`` returns.
