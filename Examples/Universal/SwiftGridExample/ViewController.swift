@@ -811,7 +811,7 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
             }
         }
 
-        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
             UIMenu(
                 title: text,
                 children: [
@@ -822,7 +822,7 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
                         dataGridView.selectRowAtIndexPath(indexPath, animated: true)
                     },
                     // rectForRow(at:) gives the row's frame wherever the grid is scrolled.
-                    UIAction(title: "Highlight Row", image: UIImage(systemName: "highlighter")) { [weak self] _ in
+                    UIAction(title: "Highlight Row", image: UIImage(systemName: "highlighter")) { _ in
                         if let rowRect = dataGridView.rectForRow(at: indexPath) {
                             self?.flash(rowRect)
                         }
