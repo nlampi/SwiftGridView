@@ -2,8 +2,8 @@
 All notable changes to this project will be documented in this file.
 
 --- 
-## [Unreleased]
-Range selection ([#22](https://github.com/nlampi/SwiftGridView/issues/22)).
+## [1.5.0](https://github.com/nlampi/SwiftGridView/releases/tag/1.5.0) (2026-12-19)
+Range selection ([#22](https://github.com/nlampi/SwiftGridView/issues/22)): in the new `.range` selection mode users select a rectangle of cells by tap, handles, pointer or VoiceOver, with a style, finish callback and whole-range menu preview for apps to build on. Backwards compatible: every new delegate method has a default and `selectionMode` stays `.cells` until an app changes it. A `SwiftGridCell` subclass that overrides `apply(_:)` must call `super` for a range to show on it.
 
 ### Added
 - `selectionMode`, `.cells` by default. In `.range` mode a tap selects a cell and shows a handle at its top-left and bottom-right corners; dragging a handle stretches the selection into a rectangular range of cells within the section, scrolling near the grid's edges ([#22](https://github.com/nlampi/SwiftGridView/issues/22)). With a pointer on iPad, a click and drag selects a range and a shift-click stretches it. The range, a `SwiftGridSelectionRange` of an anchor and an end cell, is the selection: `selectedRange` reports it and can set it, and the delegate method `dataGridView(_:didChangeSelectedRange:)` hears every change. Each cell in the range draws its share above its content in the grid's tint, a border on the range's outer edges, so the range is clipped correctly by frozen rows and columns and pinned headers and footers; a `SwiftGridCell` subclass that overrides `apply(_:)` must call `super` for it to show. `isInSelectedRange` tells a cell it is in the range, and VoiceOver reads such cells as selected. A range's corners carry their section, ready for ranges across sections later. Moving a row with `isReorderingRows` clears a range over any of the rows it shifts.
