@@ -327,7 +327,7 @@ public protocol SwiftGridViewDelegate: AnyObject {
      ``SwiftGridView/rectForSelectedRange()``. ``SwiftGridView/isSelectingRange`` is false again by now, so it is
      also the moment to apply any reload held off while the user was dragging. With VoiceOver, it is called after
      each action that stretches the range, and a menu shown then would take VoiceOver's focus each time: skip it while
-     `UIAccessibility.isVoiceOverRunning`. VoiceOver users reach a cell's context menu from its actions.
+     `UIAccessibility.isVoiceOverRunning`.
 
      - Parameter dataGridView: The swift grid view instance.
      - Parameter range: The range the user selected.
