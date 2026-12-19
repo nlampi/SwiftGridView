@@ -1263,7 +1263,9 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
     }
 
     /// The cell or view the menu is for, lifted on its own. Nil, for the
-    /// system's default, if it has gone from the screen.
+    /// system's default, if it has gone from the screen: UIKit can keep a
+    /// scrolled-off cell prepared and in the window, so it must also still
+    /// overlap the visible bounds.
     fileprivate func contextMenuTargetPreview() -> UITargetedPreview? {
         guard let target = sgContextMenuTarget else {
 
@@ -1281,7 +1283,7 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
             view = nil
         }
 
-        guard let view, view.window != nil else {
+        guard let view, view.window != nil, view.superview === collectionView, view.frame.intersects(collectionView.bounds) else {
 
             return nil
         }

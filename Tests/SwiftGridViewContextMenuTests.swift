@@ -1,5 +1,5 @@
 //
-// SwiftGridViewSpanTests.swift
+// SwiftGridViewContextMenuTests.swift
 // Copyright (c) 2016 - Present Nathan Lampi (http://nathanlampi.com/)
 //
 // Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -180,5 +180,27 @@ import UIKit
         #expect(
             fixture.grid.contextMenuInteraction(fixture.interaction, configuration: header, dismissalPreviewForItemWithIdentifier: "menu" as NSString)?.view
                 === headerPreview?.view)
+    }
+
+    /// If the cell has scrolled off by the time the menu closes, there is no
+    /// view on screen to return to: no preview, so the system uses its
+    /// default. UIKit can keep a scrolled-off cell prepared, still in the
+    /// window, so being in a window is not enough.
+    @available(iOS 16.0, *)
+    @Test func noPreviewOnceTheCellHasGone() throws {
+        let fixture = makeGrid()
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+        window.addSubview(fixture.grid)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        fixture.grid.layoutIfNeeded()
+
+        let configuration = try #require(fixture.menu(at: fixture.center(ofCell: IndexPath(forSGRow: 3, atColumn: 2, inSection: 0))))
+        fixture.scroll(to: CGPoint(x: 0, y: 1500))
+        fixture.grid.collectionView.layoutIfNeeded()
+
+        #expect(
+            fixture.grid.contextMenuInteraction(fixture.interaction, configuration: configuration, dismissalPreviewForItemWithIdentifier: "menu" as NSString)
+                == nil)
     }
 }
