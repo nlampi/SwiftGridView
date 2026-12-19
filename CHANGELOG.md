@@ -2,6 +2,12 @@
 All notable changes to this project will be documented in this file.
 
 --- 
+## [Unreleased]
+Context menus for cells, headers and footers.
+
+### Added
+- The delegate methods `dataGridView(_:contextMenuConfigurationForCellAt:point:)` and `dataGridView(_:contextMenuConfigurationForSupplementaryViewOfKind:at:point:)`, both defaulting to `nil`. Return a `UIContextMenuConfiguration` to show a menu when the user touches and holds, or right-clicks, a cell or any header or footer, sticky and full width ones included. The menu leaves the selection as it is, which the double tap and `UIMenuController` workaround from [#41](https://github.com/nlampi/SwiftGridView/issues/41) could not, and its preview lifts just that cell or view. The point comes in the grid's content coordinates, as for `indexPathForItem(at:)`. A long press gesture recognizer of your own on the grid takes the touch first.
+
 ## [1.3.0](https://github.com/nlampi/SwiftGridView/releases/tag/1.3.0) (2026-12-18)
 Sizing to content, unpinned grid headers and footers, and full width headers and footers ([#66](https://github.com/nlampi/SwiftGridView/issues/66), [#67](https://github.com/nlampi/SwiftGridView/issues/67), [#64](https://github.com/nlampi/SwiftGridView/issues/64)), and a grid that respects its content inset. Backwards compatible: existing code builds unchanged. A grid with a content inset, such as one under a navigation bar or edge to edge in landscape, now keeps its pinned elements inside it, and `scrollToCellAtIndexPath` puts cells where its scroll position asks.
 
