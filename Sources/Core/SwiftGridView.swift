@@ -284,7 +284,9 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
      empty, and `allowsMultipleSelection` and `rowSelectionEnabled` don't apply. `allowsSelection` still turns taps
      off, and ``SwiftGridViewDelegate/dataGridView(_:didSelectCellAtIndexPath:)`` still reports the tapped cell.
 
-     Switching to range mode deselects every cell; switching back clears the range.
+     Switching to range mode deselects every cell; switching back clears the range. As when the app deselects cells
+     itself, ``SwiftGridViewDelegate/dataGridView(_:didDeselectCellAtIndexPath:)`` isn't called for them, and
+     ``SwiftGridViewDelegate/dataGridView(_:didChangeSelectedRange:)`` is called for the cleared range.
      */
     open var selectionMode: SwiftGridSelectionMode = .cells {
         didSet {
@@ -338,8 +340,9 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
      The range of cells selected in ``SwiftGridSelectionMode/range`` mode, or nil if none is.
 
      Set it to select a range from code. A range reaching past the grid's rows or columns is cut back to fit, and one
-     in a section with no cells clears the selection. Setting it in ``SwiftGridSelectionMode/cells`` mode does
-     nothing. The delegate hears every change in ``SwiftGridViewDelegate/dataGridView(_:didChangeSelectedRange:)``.
+     in a section with no cells clears the selection, as does one set before the grid has a data source and its
+     data. Setting it in ``SwiftGridSelectionMode/cells`` mode does nothing. Moving a row with
+     ``SwiftGridView/SwiftGridView/isReorderingRows`` clears a range over any of the rows it shifts. The delegate hears every change in ``SwiftGridViewDelegate/dataGridView(_:didChangeSelectedRange:)``.
      */
     open var selectedRange: SwiftGridSelectionRange? {
         get {
@@ -1830,6 +1833,12 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
 
         dataSource?.dataGridView(self, moveRowAt: sourcePath, to: destinationPath)
 
+        // The rows between the two places now hold other data, so a range over
+        // any of them no longer covers what the user chose.
+        if let range = sgCollectionViewLayout.selectedRange, range.section == section, range.rows.overlaps(rows) {
+            changeSelectedRange(to: nil)
+        }
+
         // Rows may differ in height, so their offsets are rebuilt.
         layout.rowMove = nil
         layout.resetCachedParameters(false)
@@ -2006,11 +2015,14 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
         // A handle sits on a corner shared by four cells: track the middle of
         // its own corner cell instead, as far from the touch as it started.
         var offset = CGVector.zero
+        // The corner staying put. A handle's is kept in the session alone: the
+        // range is only re-anchored once the drag changes which cells it covers,
+        // so picking up a handle reports no change.
+        var anchor: IndexPath?
 
         if let handle = rangeHandle(at: point), let range = sgCollectionViewLayout.selectedRange {
-            let anchor = handle == 0 ? range.bottomRight : range.topLeft
+            anchor = handle == 0 ? range.bottomRight : range.topLeft
             let corner = handle == 0 ? range.topLeft : range.bottomRight
-            changeSelectedRange(to: SwiftGridSelectionRange(anchor: anchor, end: corner))
 
             if let frame = rectForCell(at: corner) {
                 offset = CGVector(dx: frame.midX - point.x, dy: frame.midY - point.y)
@@ -2029,7 +2041,7 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
             return
         }
 
-        let session = SwiftGridRangeDragSession(anchor: range.anchor, touch: touch, offset: offset)
+        let session = SwiftGridRangeDragSession(anchor: anchor ?? range.anchor, touch: touch, offset: offset)
         let displayLink = CADisplayLink(target: self, selector: #selector(SwiftGridView.autoScrollRangeDrag(_:)))
         displayLink.add(to: .main, forMode: .common)
         session.displayLink = displayLink
@@ -2063,7 +2075,15 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
             return
         }
 
-        changeSelectedRange(to: SwiftGridSelectionRange(anchor: session.anchor, end: convertCVIndexPathToSGIndexPath(itemPath)))
+        let stretched = SwiftGridSelectionRange(anchor: session.anchor, end: convertCVIndexPathToSGIndexPath(itemPath))
+
+        // The same cells with the corners named the other way round is no change.
+        if let range = sgCollectionViewLayout.selectedRange, range.rows == stretched.rows, range.columns == stretched.columns {
+
+            return
+        }
+
+        changeSelectedRange(to: stretched)
     }
 
     /// Ends stretching the range, leaving it as it is. When the user lets go,

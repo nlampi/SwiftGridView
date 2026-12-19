@@ -519,6 +519,65 @@ import UIKit
         #expect(fixture.delegate.finishedRanges.count == 1)
     }
 
+    /// Picking up the top-left handle re-anchors the range at the bottom
+    /// right without reporting a change; the drag reports one once it covers
+    /// other cells, anchored there.
+    @Test func pickingUpAHandleReportsNoChange() {
+        let fixture = makeGrid()
+        let grid = fixture.grid
+        grid.selectedRange = SwiftGridSelectionRange(anchor: cell(row: 2, column: 1), end: cell(row: 4, column: 2))
+        let start = fixture.handleCenter(0)
+
+        grid.beginRangeDrag(at: start, touch: fixture.gridPoint(start))
+        grid.dragRange(touch: fixture.gridPoint(start))
+
+        #expect(fixture.delegate.rangeChanges.count == 1)
+        #expect(grid.selectedRange?.anchor == cell(row: 2, column: 1))
+
+        grid.dragRange(touch: fixture.gridPoint(fixture.topLeft(row: 1, column: 0)))
+        grid.endRangeDrag(finished: true)
+
+        #expect(fixture.delegate.rangeChanges.count == 2)
+        #expect(grid.selectedRange == SwiftGridSelectionRange(anchor: cell(row: 4, column: 2), end: cell(row: 1, column: 0)))
+    }
+
+    /// Moving a row shifts the rows between where it was and where it lands:
+    /// a range over any of them is cleared, one clear of them is kept.
+    @Test func movingRowsThroughTheRangeClearsIt() async throws {
+        let fixture = makeGrid()
+        let grid = fixture.grid
+        fixture.dataSource.rowsCanMove = true
+        grid.isReorderingRows = true
+        let range = SwiftGridSelectionRange(anchor: cell(row: 2, column: 1), end: cell(row: 3, column: 2))
+        grid.selectedRange = range
+
+        func move(row: Int, toRow target: Int) async throws {
+            let start = fixture.middle(row: row, column: 1)
+            grid.beginRowMove(at: start, touchY: fixture.gridPoint(start).y)
+            grid.moveRow(touchY: fixture.gridPoint(fixture.middle(row: target, column: 1)).y)
+
+            UIView.setAnimationsEnabled(false)
+            defer { UIView.setAnimationsEnabled(true) }
+
+            grid.endRowMove(cancelled: false)
+
+            for _ in 0..<200 where fixture.layout.rowMove != nil {
+                try await Task.sleep(nanoseconds: 10_000_000)
+            }
+        }
+
+        try await move(row: 6, toRow: 5)
+
+        #expect(fixture.dataSource.moves.count == 1)
+        #expect(grid.selectedRange == range)
+
+        try await move(row: 5, toRow: 1)
+
+        #expect(fixture.dataSource.moves.count == 2)
+        #expect(grid.selectedRange == nil)
+        #expect(fixture.delegate.rangeChanges.last == .some(nil))
+    }
+
     /// The range's rect covers its corner cells where they are drawn, cut to
     /// what the pinned grid header leaves in view; with no range, or none of
     /// it in view, there is none.

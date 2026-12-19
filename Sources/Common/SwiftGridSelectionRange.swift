@@ -43,9 +43,9 @@ public enum SwiftGridSelectionMode: Sendable {
  */
 public struct SwiftGridSelectionRange: Hashable, Sendable {
     /// The cell the range started from.
-    public var anchor: IndexPath
+    public let anchor: IndexPath
     /// The cell at the corner opposite the anchor.
-    public var end: IndexPath
+    public let end: IndexPath
 
     /// A range from `anchor` to `end`, which must be in the same section.
     public init(anchor: IndexPath, end: IndexPath) {
