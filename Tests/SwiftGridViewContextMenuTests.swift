@@ -152,6 +152,9 @@ import UIKit
     }
 
     /// The menu lifts the cell or view under the touch, not the whole grid.
+    /// Uses the iOS 16 preview methods; iOS 15 asks through the older ones,
+    /// which return the same preview.
+    @available(iOS 16.0, *)
     @Test func thePreviewIsTheViewUnderTheTouch() throws {
         let fixture = makeGrid()
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
