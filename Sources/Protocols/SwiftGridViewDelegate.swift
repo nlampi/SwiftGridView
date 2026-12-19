@@ -209,6 +209,11 @@ public protocol SwiftGridViewDelegate: AnyObject {
      first and stops the menu from showing: offer its action in the menu
      instead, or remove it.
 
+     VoiceOver users open the menu by double-tapping a cell and holding on the
+     second tap; it isn't listed among the cell's actions. VoiceOver reads the
+     menu's title when it opens, so give the menu a title that says what it
+     acts on, such as the range's size.
+
      Defaults to `nil`: no menu.
 
      - Parameter dataGridView: The swift grid view instance.
