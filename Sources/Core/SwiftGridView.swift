@@ -307,6 +307,9 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
                 endRangeDrag()
                 changeSelectedRange(to: nil)
             }
+
+            // Cells read as one element each in range mode, and not otherwise.
+            UIAccessibility.post(notification: .layoutChanged, argument: nil)
         }
     }
 
@@ -1876,6 +1879,123 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
 
         delegate?.dataGridView(
             self, didEndMovingRowAt: rowIndexPath(session.row, inSection: session.section), to: rowIndexPath(session.row, inSection: session.section))
+    }
+
+    // MARK: - Selecting a Range with VoiceOver
+
+    /// A way to stretch the selected range by a cell, from VoiceOver.
+    enum RangeStep: CaseIterable {
+        case up, down, left, right
+
+        var name: String {
+            switch self {
+            case .up: "Extend Selection Up"
+            case .down: "Extend Selection Down"
+            case .left: "Extend Selection Left"
+            case .right: "Extend Selection Right"
+            }
+        }
+    }
+
+    /// The actions VoiceOver offers on a cell in the selected range: one for
+    /// each way its moving corner can go, as Shift and an arrow key would in a
+    /// spreadsheet. None for a cell outside it, or outside range mode.
+    func rangeAccessibilityActions(for cell: UICollectionViewCell) -> [UIAccessibilityCustomAction] {
+        guard selectionMode == .range, let range = sgCollectionViewLayout.selectedRange, let itemPath = collectionView.indexPath(for: cell),
+            range.contains(convertCVIndexPathToSGIndexPath(itemPath))
+        else {
+
+            return []
+        }
+
+        return RangeStep.allCases.compactMap { step in
+            guard steppedRange(range, step) != nil else {
+
+                return nil
+            }
+
+            return UIAccessibilityCustomAction(name: step.name) { [weak self] _ in
+
+                return self?.stepSelectedRange(step) ?? false
+            }
+        }
+    }
+
+    /// The range with its moving corner a cell further in `step`'s direction,
+    /// or nil if it is already at the edge of the grid.
+    fileprivate func steppedRange(_ range: SwiftGridSelectionRange, _ step: RangeStep) -> SwiftGridSelectionRange? {
+        let end = range.end
+        let row = end.sgRow + (step == .down ? 1 : step == .up ? -1 : 0)
+        let column = end.sgColumn + (step == .right ? 1 : step == .left ? -1 : 0)
+        let stepped = SwiftGridSelectionRange(anchor: range.anchor, end: IndexPath(forSGRow: row, atColumn: column, inSection: end.sgSection))
+
+        return fittedRange(stepped).flatMap { $0 == range ? nil : $0 }
+    }
+
+    /// Stretches the selected range a cell, as one VoiceOver action: the
+    /// delegate hears it changed and that the user finished, the moving corner
+    /// is scrolled into view, and VoiceOver moves there and says how big the
+    /// range now is.
+    @discardableResult
+    func stepSelectedRange(_ step: RangeStep) -> Bool {
+        guard selectionMode == .range, let range = sgCollectionViewLayout.selectedRange, let stepped = steppedRange(range, step) else {
+
+            return false
+        }
+
+        changeSelectedRange(to: stepped)
+        delegate?.dataGridView(self, didFinishSelectingRange: stepped)
+        revealCell(at: stepped.end)
+        collectionView.layoutIfNeeded()
+
+        let cell = collectionView.cellForItem(at: reverseIndexPathConversion(stepped.end))
+        UIAccessibility.post(notification: .layoutChanged, argument: cell)
+        UIAccessibility.post(
+            notification: .announcement,
+            argument: NSAttributedString(string: Self.accessibilityDescription(of: stepped), attributes: [.accessibilitySpeechQueueAnnouncement: true]))
+
+        return true
+    }
+
+    /// How VoiceOver describes a range: its size in rows and columns.
+    static func accessibilityDescription(of range: SwiftGridSelectionRange) -> String {
+        guard range.count > 1 else {
+
+            return "1 cell selected"
+        }
+
+        let rows = range.rows.count == 1 ? "1 row" : "\(range.rows.count) rows"
+        let columns = range.columns.count == 1 ? "1 column" : "\(range.columns.count) columns"
+
+        return "\(rows) by \(columns) selected, \(range.count) cells"
+    }
+
+    /// Scrolls just enough for a cell to show whole beside the frozen rows and
+    /// columns and the pinned headers and footers; a frozen one stays put.
+    fileprivate func revealCell(at indexPath: IndexPath) {
+        guard isValidCellIndexPath(indexPath) else {
+
+            return
+        }
+
+        let itemPath = reverseIndexPathConversion(indexPath)
+        let layout = sgCollectionViewLayout!
+        let visible = layout.unobscuredVisibleRect.origin
+        // Where the top left of the visible area would be with the cell at
+        // each edge: anywhere between the two keeps it whole.
+        let first = layout.rectForItem(at: itemPath, atScrollPosition: [.top, .left]).origin
+        let last = layout.rectForItem(at: itemPath, atScrollPosition: [.bottom, .right]).origin
+        let x = min(max(visible.x, min(first.x, last.x)), max(first.x, last.x))
+        let y = min(max(visible.y, min(first.y, last.y)), max(first.y, last.y))
+
+        guard x != visible.x || y != visible.y else {
+
+            return
+        }
+
+        let inset = collectionView.adjustedContentInset
+        collectionView.setContentOffset(
+            boundedContentOffset(CGPoint(x: x - inset.left, y: y - inset.top), clampingX: true, clampingY: true), animated: false)
     }
 
     // MARK: - Selecting a Range

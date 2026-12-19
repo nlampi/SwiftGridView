@@ -642,6 +642,153 @@ import UIKit
         #expect(grid.contextMenuRangePreviewRect() == nil)
     }
 
+    // MARK: VoiceOver
+
+    /// In range mode a cell reads as one element, joining what its contents
+    /// read, and says it is selected when in the range. In cell mode, or when
+    /// told otherwise, it is left as it was.
+    @Test func cellsReadAsOneInRangeMode() throws {
+        let fixture = makeGrid()
+        let grid = fixture.grid
+        grid.selectedRange = SwiftGridSelectionRange(cell: cell(row: 2, column: 1))
+        grid.layoutIfNeeded()
+
+        let selected = try #require(grid.collectionView.cellForItem(at: fixture.itemPath(row: 2, column: 1)) as? SwiftGridCell)
+        let other = try #require(grid.collectionView.cellForItem(at: fixture.itemPath(row: 3, column: 1)) as? SwiftGridCell)
+        // Views set up as UIKit's labels are when VoiceOver runs: tests load
+        // without UIKit's accessibility, so a UILabel doesn't say so itself.
+        func element(_ label: String, value: String? = nil) -> UIView {
+            let view = UIView()
+            view.isAccessibilityElement = true
+            view.accessibilityLabel = label
+            view.accessibilityValue = value
+
+            return view
+        }
+
+        let name = element("Ada")
+        let hidden = element("Hidden")
+        hidden.isHidden = true
+        // Elements inside a plain container are read too.
+        let group = UIView()
+        group.addSubview(element("Total", value: "42"))
+        let amount = group
+        selected.contentView.addSubview(name)
+        selected.contentView.addSubview(hidden)
+        selected.contentView.addSubview(amount)
+
+        #expect(selected.isAccessibilityElement)
+        #expect(selected.accessibilityLabel == "Ada, Total, 42")
+        #expect(selected.accessibilityTraits.contains(.selected))
+        #expect(other.isAccessibilityElement)
+        #expect(!other.accessibilityTraits.contains(.selected))
+
+        selected.accessibilityLabel = "Custom"
+
+        #expect(selected.accessibilityLabel == "Custom")
+
+        // A cell told to keep its contents separate does.
+        other.isAccessibilityElement = false
+
+        #expect(!other.isAccessibilityElement)
+        #expect(other.accessibilityCustomActions == nil)
+
+        grid.selectionMode = .cells
+
+        #expect(!selected.isAccessibilityElement)
+        #expect(selected.accessibilityCustomActions == nil)
+    }
+
+    /// The actions stretch the range from a cell in it, one for each way its
+    /// moving corner can still go; cells outside the range offer none.
+    @Test func cellsInTheRangeOfferActions() throws {
+        let fixture = makeGrid()
+        let grid = fixture.grid
+        grid.selectedRange = SwiftGridSelectionRange(anchor: cell(row: 2, column: 1), end: cell(row: 3, column: 2))
+        grid.layoutIfNeeded()
+
+        let inside = try #require(grid.collectionView.cellForItem(at: fixture.itemPath(row: 2, column: 1)))
+        let outside = try #require(grid.collectionView.cellForItem(at: fixture.itemPath(row: 5, column: 1)))
+
+        #expect(
+            inside.accessibilityCustomActions?.map(\.name) == [
+                "Extend Selection Up", "Extend Selection Down", "Extend Selection Left", "Extend Selection Right",
+            ])
+        #expect(outside.accessibilityCustomActions == nil)
+
+        // At the grid's top-left corner the end can only go down or right.
+        grid.selectedRange = SwiftGridSelectionRange(cell: cell(row: 0, column: 0))
+        grid.layoutIfNeeded()
+
+        let corner = try #require(grid.collectionView.cellForItem(at: fixture.itemPath(row: 0, column: 0)))
+
+        #expect(corner.accessibilityCustomActions?.map(\.name) == ["Extend Selection Down", "Extend Selection Right"])
+    }
+
+    /// An action moves the range's end a cell, keeping its anchor, and tells
+    /// the delegate the range changed and that the user finished; stepping
+    /// back toward the anchor shrinks it.
+    @Test func actionsStepTheRangesEnd() throws {
+        let fixture = makeGrid()
+        let grid = fixture.grid
+        grid.selectedRange = SwiftGridSelectionRange(cell: cell(row: 2, column: 1))
+        grid.layoutIfNeeded()
+
+        let cell21 = try #require(grid.collectionView.cellForItem(at: fixture.itemPath(row: 2, column: 1)))
+        let down = try #require(cell21.accessibilityCustomActions?.first { $0.name == "Extend Selection Down" })
+
+        #expect(down.actionHandler?(down) == true)
+
+        grid.stepSelectedRange(.down)
+        grid.stepSelectedRange(.right)
+
+        #expect(grid.selectedRange == SwiftGridSelectionRange(anchor: cell(row: 2, column: 1), end: cell(row: 4, column: 2)))
+        #expect(fixture.delegate.finishedRanges.count == 3)
+        #expect(fixture.delegate.rangeChanges.count == 4)
+        #expect(SwiftGridView.accessibilityDescription(of: grid.selectedRange!) == "3 rows by 2 columns selected, 6 cells")
+
+        grid.stepSelectedRange(.up)
+        grid.stepSelectedRange(.left)
+
+        #expect(grid.selectedRange == SwiftGridSelectionRange(anchor: cell(row: 2, column: 1), end: cell(row: 3, column: 1)))
+        #expect(SwiftGridView.accessibilityDescription(of: grid.selectedRange!) == "2 rows by 1 column selected, 2 cells")
+
+        // Past the grid's edge nothing happens.
+        grid.selectedRange = SwiftGridSelectionRange(cell: cell(row: 0, column: 0))
+
+        #expect(!grid.stepSelectedRange(.up))
+        #expect(grid.selectedRange == SwiftGridSelectionRange(cell: cell(row: 0, column: 0)))
+        #expect(SwiftGridView.accessibilityDescription(of: grid.selectedRange!) == "1 cell selected")
+    }
+
+    /// Stepping to a cell out of view scrolls just enough to show it whole,
+    /// and not at all for one already in view.
+    @Test func steppingRevealsTheEnd() {
+        let fixture = makeGrid()
+        let grid = fixture.grid
+        let collectionView = grid.collectionView!
+        let start = collectionView.contentOffset
+        grid.selectedRange = SwiftGridSelectionRange(cell: cell(row: 1, column: 1))
+
+        grid.stepSelectedRange(.down)
+
+        #expect(collectionView.contentOffset == start)
+
+        grid.selectedRange = SwiftGridSelectionRange(cell: cell(row: 9, column: 2))
+        grid.stepSelectedRange(.down)
+        grid.stepSelectedRange(.right)
+        grid.layoutIfNeeded()
+
+        let end = grid.rectForCell(at: cell(row: 10, column: 3))!
+        let visible = fixture.layout.unobscuredVisibleRect
+
+        #expect(collectionView.contentOffset.y > start.y)
+        #expect(collectionView.contentOffset.x > start.x)
+        #expect(visible.contains(end))
+        // Just enough: the end sits at the bottom and right edges.
+        #expect(abs(end.maxX - visible.maxX) < 0.5)
+    }
+
     // MARK: Styling
 
     /// The style reaches the cells in the range and the handles, which draw

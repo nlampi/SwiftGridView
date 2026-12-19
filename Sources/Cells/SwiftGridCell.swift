@@ -79,6 +79,97 @@ open class SwiftGridCell: UICollectionViewCell {
         bringSubviewToFront(view)
     }
 
+    // MARK: VoiceOver in Range Mode
+
+    /// What the cell was told about being an accessibility element, if anything.
+    private var assignedIsAccessibilityElement: Bool?
+
+    /// The grid the cell is in, if any.
+    private var gridView: SwiftGridView? {
+
+        return sequence(first: superview, next: { $0?.superview }).lazy.compactMap { $0 as? SwiftGridView }.first
+    }
+
+    /// Whether the cell reads as one element because the grid is in range
+    /// mode, rather than because it was told to.
+    private var readsAsOneForRanges: Bool {
+
+        return assignedIsAccessibilityElement == nil && gridView?.selectionMode == .range
+    }
+
+    /// In ``SwiftGridSelectionMode/range`` mode a cell reads as one element, so
+    /// VoiceOver can say it is selected and offer the actions that stretch the
+    /// range. Its label joins what its contents would read. Set this to keep the
+    /// contents separate, or to make the cell one element in any mode.
+    open override var isAccessibilityElement: Bool {
+        get {
+
+            return assignedIsAccessibilityElement ?? readsAsOneForRanges
+        }
+        set {
+            assignedIsAccessibilityElement = newValue
+            super.isAccessibilityElement = newValue
+        }
+    }
+
+    open override var accessibilityLabel: String? {
+        get {
+            if let label = super.accessibilityLabel {
+
+                return label
+            }
+
+            guard readsAsOneForRanges else {
+
+                return nil
+            }
+
+            let parts = contentAccessibilityText(in: self)
+
+            return parts.isEmpty ? nil : parts.joined(separator: ", ")
+        }
+        set {
+            super.accessibilityLabel = newValue
+        }
+    }
+
+    open override var accessibilityCustomActions: [UIAccessibilityCustomAction]? {
+        get {
+            let own = super.accessibilityCustomActions ?? []
+
+            guard isAccessibilityElement, let gridView else {
+
+                return super.accessibilityCustomActions
+            }
+
+            let actions = own + gridView.rangeAccessibilityActions(for: self)
+
+            return actions.isEmpty ? nil : actions
+        }
+        set {
+            super.accessibilityCustomActions = newValue
+        }
+    }
+
+    /// The labels and values of the elements in a view, in order, as VoiceOver
+    /// would read them one by one.
+    private func contentAccessibilityText(in view: UIView) -> [String] {
+
+        return view.subviews.flatMap { subview -> [String] in
+            guard !subview.isHidden, subview.alpha > 0 else {
+
+                return []
+            }
+
+            guard subview.isAccessibilityElement else {
+
+                return contentAccessibilityText(in: subview)
+            }
+
+            return [subview.accessibilityLabel, subview.accessibilityValue].compactMap { $0 }.filter { !$0.isEmpty }
+        }
+    }
+
     open override var accessibilityTraits: UIAccessibilityTraits {
         get {
 

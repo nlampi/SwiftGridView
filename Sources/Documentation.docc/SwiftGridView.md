@@ -89,6 +89,8 @@ Set ``SwiftGridView/SwiftGridView/selectionMode`` to ``SwiftGridSelectionMode/ra
 
 Once the user lets go, ``SwiftGridViewDelegate/dataGridView(_:didFinishSelectingRange:)`` is the moment to offer actions: anchor an edit menu on ``SwiftGridView/SwiftGridView/rectForSelectedRange()``. A context menu on a cell in the range is a menu for the range: read ``SwiftGridView/SwiftGridView/selectedRange`` in ``SwiftGridViewDelegate/dataGridView(_:contextMenuConfigurationForCellAt:point:)``, and the grid lifts the whole visible range in the preview.
 
+With VoiceOver, each cell reads as one element in range mode, joining what its contents read. Double-tapping a cell selects it, and the cells in the range offer actions to extend the selection a cell up, down, left or right, as Shift and an arrow key would in a spreadsheet. A cell that sets `isAccessibilityElement` itself keeps its own choice, and then offers no range actions unless it is an element.
+
 - ``SwiftGridSelectionMode``
 - ``SwiftGridSelectionRange``
 - ``SwiftGridView/SwiftGridView/selectionMode``
