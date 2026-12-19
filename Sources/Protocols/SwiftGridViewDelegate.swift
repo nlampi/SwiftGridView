@@ -212,7 +212,12 @@ public protocol SwiftGridViewDelegate: AnyObject {
      VoiceOver users open the menu by double-tapping a cell and holding on the
      second tap; it isn't listed among the cell's actions. VoiceOver reads the
      menu's title when it opens, so give the menu a title that says what it
-     acts on, such as the range's size.
+     acts on, such as the range's size. To list the menu's commands among the
+     actions as well, set `accessibilityCustomActions` in
+     ``SwiftGridViewDataSource/dataGridView(_:cellAtIndexPath:)`` on the
+     element VoiceOver reads: the cell in `.range` mode, where your actions
+     come before the range's, and otherwise the view inside it that VoiceOver
+     focuses, such as its label.
 
      Defaults to `nil`: no menu.
 

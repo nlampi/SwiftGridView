@@ -2,6 +2,11 @@
 All notable changes to this project will be documented in this file.
 
 --- 
+## [Unreleased]
+
+### Documentation
+- VoiceOver doesn't list a cell's context menu among its actions. The context menu and range selection docs now show how to offer the menu's commands as `accessibilityCustomActions` too, and the UIKit example offers Copy that way.
+
 ## [1.5.0](https://github.com/nlampi/SwiftGridView/releases/tag/1.5.0) (2026-12-19)
 Range selection ([#22](https://github.com/nlampi/SwiftGridView/issues/22)): in the new `.range` selection mode users select a rectangle of cells by tap, handles, pointer or VoiceOver, with a style, finish callback and whole-range menu preview for apps to build on. Backwards compatible: every new delegate method has a default and `selectionMode` stays `.cells` until an app changes it. A `SwiftGridCell` subclass that overrides `apply(_:)` must call `super` for a range to show on it.
 
