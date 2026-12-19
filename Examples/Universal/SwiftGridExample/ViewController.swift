@@ -351,9 +351,10 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
         return 0
     }
 
-    // Section 1 shows one header across the visible width, section 2 one
-    // across every column that scrolls sideways with them, and the others one
-    // per column. The grid footer is a single summary view.
+    // Sections 1, 4, 7 and so on show one header across the visible width;
+    // sections 2, 5, 8 and so on one across every column that scrolls
+    // sideways with them; the rest one per column. The grid footer is a
+    // single summary view.
     func dataGridView(_ dataGridView: SwiftGridView, spanOfHeaderInSection section: Int) -> SwiftGridSpan {
         switch section % 3 {
         case 1: return .fullWidth

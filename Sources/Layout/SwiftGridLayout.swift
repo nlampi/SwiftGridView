@@ -695,11 +695,12 @@ class SwiftGridLayout: UICollectionViewLayout {
     /// x and width of a view in a row of headers or footers: those of its
     /// column; when the row spans all columns, those of the whole content, so
     /// the view scrolls sideways with the rows; or, when the row spans the
-    /// full width, those of the columns that are on screen. A full width view stays put while the grid scrolls sideways
-    /// and covers just what the rows around it cover: the visible bounds, side
-    /// insets included, clipped to the columns. Views inside a collection view
-    /// see no safe area of their own, so `contentInsets(ofKind:inSection:frame:)`
-    /// gives the part under each side inset, for its content view to keep clear of.
+    /// full width, those of the columns that are on screen. A full width view
+    /// stays put while the grid scrolls sideways and covers just what the rows
+    /// around it cover: the visible bounds, side insets included, clipped to
+    /// the columns. Views inside a collection view see no safe area of their
+    /// own, so `contentInsets(ofKind:inSection:frame:)` gives the part under
+    /// each side inset, for its content view to keep clear of.
     func horizontalFrame(ofKind kind: String, inSection section: Int, at indexPath: IndexPath, width: CGFloat) -> (x: CGFloat, width: CGFloat) {
         switch self.span(ofKind: kind, inSection: section) {
         case .perColumn:
