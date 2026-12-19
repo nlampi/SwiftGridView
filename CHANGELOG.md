@@ -2,8 +2,8 @@
 All notable changes to this project will be documented in this file.
 
 --- 
-## [Unreleased]
-Context menus for cells, headers and footers, rows the user can drag to a new place ([#68](https://github.com/nlampi/SwiftGridView/issues/68)), and headers and footers that span every column.
+## [1.4.0](https://github.com/nlampi/SwiftGridView/releases/tag/1.4.0) (2026-12-19)
+Context menus for cells, headers and footers, rows the user can drag to a new place ([#68](https://github.com/nlampi/SwiftGridView/issues/68)), headers and footers that span every column, and a fix for section headers drawing over the grid header. Backwards compatible, with one exception: a `switch` over `SwiftGridSpan` with no `default` needs a case for `.allColumns`. Every new delegate and data source method has a default, and both new behaviours are off until asked for: context menus appear only for configurations the delegate returns, and rows move only with `isReorderingRows` on.
 
 ### Added
 - `isReorderingRows`, default false. While it is on, a touch and hold on a row lifts it, frozen columns included, and dragging moves it within its section, the other rows sliding aside and the grid scrolling near its top and bottom edges ([#68](https://github.com/nlampi/SwiftGridView/issues/68)). The data source methods `dataGridView(_:canMoveRowAt:)`, default false, and `dataGridView(_:moveRowAt:to:)` say which rows move and move them in the model; the delegate methods `dataGridView(_:targetIndexPathForMoveFromRowAt:toProposedIndexPath:)`, `dataGridView(_:didBeginMovingRowAt:)` and `dataGridView(_:didEndMovingRowAt:to:)` can redirect a drop and follow the move. Frozen rows stay put, selection follows the moved rows, and touch and hold moves rows rather than showing context menus while it is on. Index paths carry their section, ready for moves between sections later.
