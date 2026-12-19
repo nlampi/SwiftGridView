@@ -725,6 +725,25 @@ import UIKit
         #expect(corner.accessibilityCustomActions?.map(\.name) == ["Extend Selection Down", "Extend Selection Right"])
     }
 
+    /// Actions an app sets on a cell, such as its menu's commands, come
+    /// before the range's, and stay when the cell leaves the range.
+    @Test func appActionsComeBeforeTheRanges() throws {
+        let fixture = makeGrid()
+        let grid = fixture.grid
+        grid.selectedRange = SwiftGridSelectionRange(cell: cell(row: 0, column: 0))
+        grid.layoutIfNeeded()
+
+        let corner = try #require(grid.collectionView.cellForItem(at: fixture.itemPath(row: 0, column: 0)))
+        corner.accessibilityCustomActions = [UIAccessibilityCustomAction(name: "Copy") { _ in true }]
+
+        #expect(corner.accessibilityCustomActions?.map(\.name) == ["Copy", "Extend Selection Down", "Extend Selection Right"])
+
+        grid.selectedRange = nil
+        grid.layoutIfNeeded()
+
+        #expect(corner.accessibilityCustomActions?.map(\.name) == ["Copy"])
+    }
+
     /// An action moves the range's end a cell, keeping its anchor, and tells
     /// the delegate the range changed and that the user finished; stepping
     /// back toward the anchor shrinks it.

@@ -475,6 +475,28 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
             cell = nibCell
         }
 
+        // VoiceOver doesn't list a context menu among an element's actions, so
+        // the menu's Copy is offered as an action too. VoiceOver reads the cell
+        // as one element in range mode and its label otherwise, so both get it.
+        let copy = UIAccessibilityCustomAction(name: "Copy") { [weak self, weak dataGridView] _ in
+            guard let self, let dataGridView else {
+
+                return false
+            }
+
+            if let range = dataGridView.selectedRange, range.count > 1, range.contains(indexPath) {
+                UIPasteboard.general.string = self.text(of: range)
+            } else {
+                UIPasteboard.general.string = "(\(indexPath.sgSection), \(indexPath.sgColumn), \(indexPath.sgRow))"
+            }
+
+            return true
+        }
+        let label = (cell as? BasicTextCell)?.textLabel ?? (cell as? BasicNibCell)?.textLabel
+
+        cell.accessibilityCustomActions = [copy]
+        label?.accessibilityCustomActions = [copy]
+
         return cell
     }
 
