@@ -132,10 +132,11 @@ class SwiftGridLayout: UICollectionViewLayout {
     }
 
     /// Number of views in a row of headers or footers: one per column, or a
-    /// single view at column 0 when the row spans the full width.
+    /// single view at column 0 when the row spans the full width or all
+    /// columns.
     func numberOfViews(ofKind kind: String, inSection section: Int) -> Int {
 
-        return self.span(ofKind: kind, inSection: section) == .fullWidth ? 1 : self.numberOfColumns()
+        return self.span(ofKind: kind, inSection: section).isSingleView ? 1 : self.numberOfColumns()
     }
 
     // MARK: - Geometry Cache
@@ -692,16 +693,24 @@ class SwiftGridLayout: UICollectionViewLayout {
     // MARK: - Private Methods
 
     /// x and width of a view in a row of headers or footers: those of its
-    /// column, or, when the row spans the full width, of the columns that are
-    /// on screen. A full width view stays put while the grid scrolls sideways
-    /// and covers just what the rows around it cover: the visible bounds, side
-    /// insets included, clipped to the columns. Views inside a collection view
-    /// see no safe area of their own, so `contentInsets(ofKind:inSection:frame:)`
-    /// gives the part under each side inset, for its content view to keep clear of.
+    /// column; when the row spans all columns, those of the whole content, so
+    /// the view scrolls sideways with the rows; or, when the row spans the
+    /// full width, those of the columns that are on screen. A full width view
+    /// stays put while the grid scrolls sideways and covers just what the rows
+    /// around it cover: the visible bounds, side insets included, clipped to
+    /// the columns. Views inside a collection view see no safe area of their
+    /// own, so `contentInsets(ofKind:inSection:frame:)` gives the part under
+    /// each side inset, for its content view to keep clear of.
     func horizontalFrame(ofKind kind: String, inSection section: Int, at indexPath: IndexPath, width: CGFloat) -> (x: CGFloat, width: CGFloat) {
-        guard self.span(ofKind: kind, inSection: section) == .fullWidth else {
+        switch self.span(ofKind: kind, inSection: section) {
+        case .perColumn:
 
             return (self.horizontalOffsetAtIndexPath(indexPath, atColumn: indexPath.item), self.zoomModifiedWidth(width))
+        case .allColumns:
+
+            return (0, self.sgLayoutSize.width)
+        case .fullWidth:
+            break
         }
 
         let bounds = self.collectionView!.bounds

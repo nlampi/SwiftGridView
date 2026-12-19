@@ -65,7 +65,7 @@ import UIKit
     }
 
     private func makeGrid(
-        frozenColumns: Int = 0, frozenRows: Int = 0, fullWidth: Bool = false, rowCounts: [Int] = [40, 40], inset: UIEdgeInsets = Self.inset
+        frozenColumns: Int = 0, frozenRows: Int = 0, span: SwiftGridSpan = .perColumn, rowCounts: [Int] = [40, 40], inset: UIEdgeInsets = Self.inset
     ) -> Fixture {
         let grid = SwiftGridView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
         let dataSource = SGMockGeometryDataSource()
@@ -73,10 +73,10 @@ import UIKit
         dataSource.frozenColumns = frozenColumns
         dataSource.frozenRowsPerSection = frozenRows
         dataSource.rowCounts = rowCounts
-        if fullWidth {
-            dataSource.sectionHeaderSpans = [0: .fullWidth]
-            dataSource.sectionFooterSpans = [0: .fullWidth]
-            dataSource.gridFooterSpan = .fullWidth
+        if span != .perColumn {
+            dataSource.sectionHeaderSpans = [0: span]
+            dataSource.sectionFooterSpans = [0: span]
+            dataSource.gridFooterSpan = span
         }
         grid.dataSource = dataSource
         grid.delegate = delegate
@@ -107,7 +107,7 @@ import UIKit
     // MARK: At rest
 
     @Test func atRestNothingMoves() {
-        let fixture = makeGrid(frozenColumns: 1, frozenRows: 1, fullWidth: true)
+        let fixture = makeGrid(frozenColumns: 1, frozenRows: 1, span: .fullWidth)
         fixture.scroll(toShow: .zero)
 
         #expect(fixture.frame(ofKind: SwiftGridElementKindHeader).origin == .zero)
@@ -178,7 +178,7 @@ import UIKit
             (548, 504, 276, 44, 0),  // At the end: the content stops at the right inset.
         ] as [(CGFloat, CGFloat, CGFloat, CGFloat, CGFloat)])
     func fullWidthViewsSpanWhatTheRowsSpan(scrollX: CGFloat, minX: CGFloat, width: CGFloat, leftInset: CGFloat, rightInset: CGFloat) throws {
-        let fixture = makeGrid(fullWidth: true)
+        let fixture = makeGrid(span: .fullWidth)
         fixture.scroll(toShow: CGPoint(x: scrollX, y: 500))
 
         for kind in [SwiftGridElementKindSectionHeader, SwiftGridElementKindFooter] {
@@ -196,7 +196,7 @@ import UIKit
     /// its content insets never ask for more than its width.
     @Test(arguments: [(760, 20, 20, 0), (900, 0, 0, 0)] as [(CGFloat, CGFloat, CGFloat, CGFloat)])
     func fullWidthInsetsFitTheFrame(offsetX: CGFloat, width: CGFloat, leftInset: CGFloat, rightInset: CGFloat) throws {
-        let fixture = makeGrid(fullWidth: true)
+        let fixture = makeGrid(span: .fullWidth)
         fixture.grid.setContentOffset(CGPoint(x: offsetX, y: 500), animated: false)
         fixture.grid.layoutIfNeeded()
 
@@ -206,6 +206,23 @@ import UIKit
 
             #expect(attributes.frame.width == width, "\(kind)")
             #expect(attributes.contentInsets == UIEdgeInsets(top: 0, left: leftInset, bottom: 0, right: rightInset), "\(kind)")
+        }
+    }
+
+    /// An all columns view scrolls under the side insets with the rows, so it
+    /// covers every column and keeps no content inset.
+    @Test(arguments: [0, 200, 548] as [CGFloat])
+    func allColumnsViewsScrollUnderTheInsets(scrollX: CGFloat) throws {
+        let fixture = makeGrid(span: .allColumns)
+        fixture.scroll(toShow: CGPoint(x: scrollX, y: 500))
+
+        for kind in [SwiftGridElementKindSectionHeader, SwiftGridElementKindFooter] {
+            let attributes = try #require(
+                fixture.layout.layoutAttributesForSupplementaryView(ofKind: kind, at: IndexPath(item: 0, section: 0)) as? SwiftGridLayoutAttributes)
+
+            #expect(attributes.frame.minX == 0, "\(kind)")
+            #expect(attributes.frame.width == fixture.layout.collectionViewContentSize.width, "\(kind)")
+            #expect(attributes.contentInsets == .zero, "\(kind)")
         }
     }
 

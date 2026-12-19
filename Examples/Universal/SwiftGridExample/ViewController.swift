@@ -351,11 +351,16 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
         return 0
     }
 
-    // Odd sections show one header across the visible width, and the grid
-    // footer is a single summary view rather than one per column.
+    // Sections 1, 4, 7 and so on show one header across the visible width;
+    // sections 2, 5, 8 and so on one across every column that scrolls
+    // sideways with them; the rest one per column. The grid footer is a
+    // single summary view.
     func dataGridView(_ dataGridView: SwiftGridView, spanOfHeaderInSection section: Int) -> SwiftGridSpan {
-
-        return section % 2 == 1 ? .fullWidth : .perColumn
+        switch section % 3 {
+        case 1: return .fullWidth
+        case 2: return .allColumns
+        default: return .perColumn
+        }
     }
 
     func spanOfGridFooterInDataGridView(_ dataGridView: SwiftGridView) -> SwiftGridSpan {
@@ -477,14 +482,19 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
     func dataGridView(_ dataGridView: SwiftGridView, sectionHeaderCellAtIndexPath indexPath: IndexPath) -> SwiftGridReusableView {
         let view: SwiftGridReusableView
 
-        if self.dataGridView(dataGridView, spanOfHeaderInSection: indexPath.sgSection) == .fullWidth {
+        let span = self.dataGridView(dataGridView, spanOfHeaderInSection: indexPath.sgSection)
+
+        if span != .perColumn {
             let textView: BasicTextReusableView =
                 dataGridView.dequeueReusableSupplementaryViewOfKind(
                     SwiftGridElementKindSectionHeader, withReuseIdentifier: BasicTextReusableView.reuseIdentifier(), forIndexPath: indexPath)
                 as! BasicTextReusableView
 
             textView.backgroundView?.backgroundColor = reloadOverride ? UIColor.cyan : UIColor(red: 71 / 255, green: 101 / 255, blue: 198 / 255, alpha: 1.0)
-            textView.textLabel.text = "Section \(indexPath.sgSection): one header across the visible width"
+            textView.textLabel.text =
+                span == .fullWidth
+                ? "Section \(indexPath.sgSection): one header across the visible width"
+                : "Section \(indexPath.sgSection): one header across every column, scrolling with them"
 
             self.applyZoomedFont(to: textView)
             view = textView

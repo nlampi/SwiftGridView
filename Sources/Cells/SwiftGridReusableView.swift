@@ -96,7 +96,8 @@ open class SwiftGridReusableView: UICollectionReusableView {
 
     /// How far the content keeps in from each side: for a full width header
     /// or footer, the part of the view under a side inset, such as the Dynamic
-    /// Island on a phone in landscape. Zero for every other view.
+    /// Island on a phone in landscape. Zero for every other view, all columns
+    /// ones included, which scroll under a side inset as the cells do.
     ///
     /// ``contentView`` is inset by this automatically. A view that lays out
     /// subviews of its own, such as one built in a nib, can read it in an

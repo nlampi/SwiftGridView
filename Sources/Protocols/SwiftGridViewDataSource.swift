@@ -96,8 +96,8 @@ public protocol SwiftGridViewDataSource: AnyObject {
     // MARK: Span methods
 
     /**
-     How the header of the provided section is divided across the columns. A `.fullWidth` header is a single view,
-     requested from `dataGridView(_:sectionHeaderCellAtIndexPath:)` at column 0.
+     How the header of the provided section is divided across the columns. A `.fullWidth` or `.allColumns` header is a
+     single view, requested from `dataGridView(_:sectionHeaderCellAtIndexPath:)` at column 0.
 
      Defaults to `.perColumn`. The grid reads the span when it reloads, invalidates its layout or zooms, and keeps it in
      between: after changing what this returns, call `reloadData(_:)` or `invalidateLayout()`.
@@ -109,8 +109,8 @@ public protocol SwiftGridViewDataSource: AnyObject {
     func dataGridView(_ dataGridView: SwiftGridView, spanOfHeaderInSection section: Int) -> SwiftGridSpan
 
     /**
-     How the footer of the provided section is divided across the columns. A `.fullWidth` footer is a single view,
-     requested from `dataGridView(_:sectionFooterCellAtIndexPath:)` at column 0.
+     How the footer of the provided section is divided across the columns. A `.fullWidth` or `.allColumns` footer is a
+     single view, requested from `dataGridView(_:sectionFooterCellAtIndexPath:)` at column 0.
 
      Defaults to `.perColumn`. The grid reads the span when it reloads, invalidates its layout or zooms, and keeps it in
      between: after changing what this returns, call `reloadData(_:)` or `invalidateLayout()`.
@@ -122,8 +122,8 @@ public protocol SwiftGridViewDataSource: AnyObject {
     func dataGridView(_ dataGridView: SwiftGridView, spanOfFooterInSection section: Int) -> SwiftGridSpan
 
     /**
-     How the grid footer is divided across the columns. A `.fullWidth` footer is a single view, requested from
-     `dataGridView(_:gridFooterViewForColumn:)` for column 0.
+     How the grid footer is divided across the columns. A `.fullWidth` or `.allColumns` footer is a single view,
+     requested from `dataGridView(_:gridFooterViewForColumn:)` for column 0.
 
      Defaults to `.perColumn`. The grid reads the span when it reloads, invalidates its layout or zooms, and keeps it in
      between: after changing what this returns, call `reloadData(_:)` or `invalidateLayout()`.

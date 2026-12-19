@@ -38,4 +38,16 @@ public enum SwiftGridSpan: Sendable {
     /// subviews of its own, such as one built in a nib, reads
     /// `SwiftGridReusableView.contentInsets` to do the same.
     case fullWidth
+
+    /// A single view across every column, as wide as the grid's content. It
+    /// scrolls sideways with the rows, so it suits a banner or a divider that
+    /// belongs to the content rather than the screen. The data source is asked
+    /// for it, and reports it, at column 0.
+    ///
+    /// Like the cells, it scrolls under a side inset rather than keeping clear
+    /// of it, so its `contentInsets` are always zero.
+    case allColumns
+
+    /// Whether the row is a single view at column 0 rather than one per column.
+    var isSingleView: Bool { self != .perColumn }
 }
