@@ -81,11 +81,16 @@ import UIKit
             grid.convert(point, from: grid.collectionView)
         }
 
-        /// Drags from a point to another, both in content coordinates.
+        /// Drags from a point to another, both in content coordinates, and lets
+        /// go.
         func drag(from start: CGPoint, to end: CGPoint, extending: Bool = false) {
             grid.beginRangeDrag(at: start, touch: gridPoint(start), extending: extending)
             grid.dragRange(touch: gridPoint(end))
-            grid.endRangeDrag()
+            grid.endRangeDrag(finished: true)
+        }
+
+        var interaction: UIContextMenuInteraction {
+            grid.collectionView.interactions.compactMap { $0 as? UIContextMenuInteraction }.first!
         }
     }
 
@@ -259,7 +264,7 @@ import UIKit
         let visible = fixture.layout.unobscuredVisibleRect
         let cellFrame = fixture.attributes(row: 2, column: 0).frame
 
-        #expect(fixture.handleCenter(0) == CGPoint(x: visible.minX + SwiftGridLayout.rangeHandleInset, y: cellFrame.minY))
+        #expect(fixture.handleCenter(0) == CGPoint(x: visible.minX + fixture.layout.rangeHandleInset, y: cellFrame.minY))
         #expect(fixture.handleCenter(1) == CGPoint(x: cellFrame.maxX, y: cellFrame.maxY))
     }
 
@@ -373,6 +378,26 @@ import UIKit
         #expect(fixture.grid.rangeHandle(at: topLeft.applying(.init(translationX: 1, y: 1))) == 0)
     }
 
+    /// Row selection doesn't apply in range mode: touching a cell doesn't
+    /// highlight the rest of its row.
+    @Test func rangeModeDoesNotHighlightRows() {
+        let fixture = makeGrid()
+        let grid = fixture.grid
+        grid.rowSelectionEnabled = true
+
+        grid.collectionView(grid.collectionView, didHighlightItemAt: fixture.itemPath(row: 2, column: 1))
+
+        let others = [0, 2].compactMap { grid.collectionView.cellForItem(at: fixture.itemPath(row: 2, column: $0)) }
+
+        #expect(others.count == 2)
+        #expect(others.allSatisfy { !$0.isHighlighted })
+
+        grid.selectionMode = .cells
+        grid.collectionView(grid.collectionView, didHighlightItemAt: fixture.itemPath(row: 2, column: 1))
+
+        #expect(others.allSatisfy { $0.isHighlighted })
+    }
+
     // MARK: Setting the Range
 
     /// A range set from code is cut back to the grid's rows and columns, one
@@ -431,6 +456,128 @@ import UIKit
 
         #expect(fixture.grid.selectedRange == SwiftGridSelectionRange(anchor: cell(row: 2, column: 1), end: cell(row: 4, column: 3)))
         #expect(fixture.delegate.rangeChanges.last == fixture.grid.selectedRange)
+    }
+
+    // MARK: Finishing
+
+    /// The delegate hears the user finished selecting once per tap, handle
+    /// drag or pointer drag, but not when a drag is cut short or the app sets
+    /// the range.
+    @Test func finishingIsReportedOncePerGesture() {
+        let fixture = makeGrid()
+        let grid = fixture.grid
+
+        _ = grid.collectionView(grid.collectionView, shouldSelectItemAt: fixture.itemPath(row: 2, column: 1))
+
+        #expect(fixture.delegate.finishedRanges == [SwiftGridSelectionRange(cell: cell(row: 2, column: 1))])
+
+        fixture.drag(from: fixture.handleCenter(1), to: fixture.bottomRight(row: 4, column: 2))
+
+        #expect(fixture.delegate.finishedRanges.last == SwiftGridSelectionRange(anchor: cell(row: 2, column: 1), end: cell(row: 4, column: 2)))
+        #expect(fixture.delegate.finishedRanges.count == 2)
+
+        // Cut short by a reload, or set by the app: no finish.
+        grid.beginRangeDrag(at: fixture.handleCenter(1), touch: fixture.gridPoint(fixture.handleCenter(1)))
+        grid.dragRange(touch: fixture.gridPoint(fixture.bottomRight(row: 6, column: 2)))
+        grid.reloadData()
+        grid.selectedRange = SwiftGridSelectionRange(cell: cell(row: 0, column: 0))
+
+        #expect(grid.sgRangeDragSession == nil)
+        #expect(fixture.delegate.finishedRanges.count == 2)
+    }
+
+    /// The range's rect covers its corner cells where they are drawn, cut to
+    /// what the pinned grid header leaves in view; with no range, or none of
+    /// it in view, there is none.
+    @Test func theRangesRectCoversWhatShows() {
+        let fixture = makeGrid()
+        let grid = fixture.grid
+
+        #expect(grid.rectForSelectedRange() == nil)
+
+        grid.selectedRange = SwiftGridSelectionRange(anchor: cell(row: 4, column: 2), end: cell(row: 2, column: 1))
+        let expected = fixture.attributes(row: 2, column: 1).frame.union(fixture.attributes(row: 4, column: 2).frame)
+
+        #expect(grid.rectForSelectedRange() == expected)
+
+        // Scroll the range's top 10 points under the grid header.
+        let header = fixture.delegate.gridHeaderHeight
+        let visibleTop = expected.minY - header + 10
+        grid.collectionView.contentOffset.y = visibleTop - grid.collectionView.adjustedContentInset.top
+        grid.layoutIfNeeded()
+
+        #expect(grid.rectForSelectedRange()?.minY == visibleTop + header)
+        #expect(grid.rectForSelectedRange()?.maxY == expected.maxY)
+
+        grid.collectionView.contentOffset.y = expected.maxY + 400
+        grid.layoutIfNeeded()
+
+        #expect(grid.rectForSelectedRange() == nil)
+    }
+
+    /// A menu on a cell in a range of more than one cell previews the range;
+    /// a menu elsewhere, or on a range of one cell, previews the cell.
+    @Test func menusInTheRangePreviewTheRange() {
+        let fixture = makeGrid()
+        let grid = fixture.grid
+        fixture.delegate.offersContextMenus = true
+        grid.selectedRange = SwiftGridSelectionRange(anchor: cell(row: 2, column: 1), end: cell(row: 4, column: 2))
+
+        _ = grid.contextMenuInteraction(fixture.interaction, configurationForMenuAtLocation: fixture.middle(row: 3, column: 2))
+
+        #expect(grid.contextMenuRangePreviewRect() == grid.rectForSelectedRange())
+
+        let outside = grid.contextMenuInteraction(fixture.interaction, configurationForMenuAtLocation: fixture.middle(row: 6, column: 2))
+
+        #expect(outside != nil)
+        #expect(grid.contextMenuRangePreviewRect() == nil)
+
+        // A range of just the cell the menu is for.
+        grid.selectedRange = SwiftGridSelectionRange(cell: cell(row: 6, column: 2))
+
+        #expect(grid.contextMenuRangePreviewRect() == nil)
+    }
+
+    // MARK: Styling
+
+    /// The style reaches the cells in the range and the handles, which draw
+    /// with it; cells outside the range carry none.
+    @Test func theStyleReachesCellsAndHandles() {
+        let fixture = makeGrid()
+        let grid = fixture.grid
+        let style = SwiftGridSelectionStyle(
+            fillColor: .systemYellow, borderColor: .systemOrange, borderWidth: 4, handleColor: .systemRed, handleRingColor: .black,
+            handleDiameter: 20)
+        grid.selectedRange = SwiftGridSelectionRange(anchor: cell(row: 2, column: 0), end: cell(row: 3, column: 1))
+        grid.selectedRangeStyle = style
+        grid.layoutIfNeeded()
+
+        #expect(fixture.attributes(row: 2, column: 1).selectedRangeStyle == style)
+        #expect(fixture.attributes(row: 5, column: 1).selectedRangeStyle == nil)
+
+        let handle = fixture.layout.layoutAttributesForRangeHandle(at: IndexPath(item: 1, section: 0)) as! SwiftGridLayoutAttributes
+
+        #expect(handle.selectedRangeStyle == style)
+        #expect(handle.frame.width == 32)
+        #expect(fixture.layout.rangeHandleInset == 12)
+
+        let visible = grid.collectionView.cellForItem(at: fixture.itemPath(row: 2, column: 1)) as? SwiftGridCell
+
+        #expect(visible?.rangeView?.style == style)
+        #expect(visible?.rangeView?.backgroundColor == .systemYellow)
+    }
+
+    /// With no colors set, the range follows the grid's tint.
+    @Test func theDefaultStyleFollowsTheTint() {
+        let fixture = makeGrid()
+        let grid = fixture.grid
+        grid.tintColor = .systemPink
+        grid.selectedRange = SwiftGridSelectionRange(cell: cell(row: 2, column: 1))
+        grid.layoutIfNeeded()
+
+        let visible = grid.collectionView.cellForItem(at: fixture.itemPath(row: 2, column: 1)) as? SwiftGridCell
+
+        #expect(visible?.rangeView?.backgroundColor == UIColor.systemPink.withAlphaComponent(0.12))
     }
 
     // MARK: Auto-Scrolling

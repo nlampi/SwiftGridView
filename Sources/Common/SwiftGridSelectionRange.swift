@@ -19,7 +19,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-import Foundation
+import UIKit
 
 /// How the user selects cells in a ``SwiftGridView``.
 public enum SwiftGridSelectionMode: Sendable {
@@ -106,5 +106,42 @@ public struct SwiftGridSelectionRange: Hashable, Sendable {
     public var indexPaths: [IndexPath] {
 
         return rows.flatMap { row in columns.map { IndexPath(forSGRow: row, atColumn: $0, inSection: section) } }
+    }
+}
+
+/**
+ How a ``SwiftGridView`` draws its selected range and the handles at its corners, set with
+ ``SwiftGridView/selectedRangeStyle``. A color left nil follows the grid's `tintColor`.
+
+ ```swift
+ dataGridView.selectedRangeStyle = SwiftGridSelectionStyle(
+     fillColor: UIColor.systemYellow.withAlphaComponent(0.2), borderColor: .systemOrange, borderWidth: 3)
+ ```
+ */
+public struct SwiftGridSelectionStyle: Equatable, Sendable {
+    /// The tint over each cell in the range. Nil for the grid's `tintColor` at
+    /// 12% opacity.
+    public var fillColor: UIColor?
+    /// The border around the range. Nil for the grid's `tintColor`.
+    public var borderColor: UIColor?
+    /// The border's width, drawn inside the range's outer cells. 0 for none.
+    public var borderWidth: CGFloat
+    /// The handles' dot. Nil for the grid's `tintColor`.
+    public var handleColor: UIColor?
+    /// The ring around each handle's dot.
+    public var handleRingColor: UIColor
+    /// The diameter of each handle's dot, ring included.
+    public var handleDiameter: CGFloat
+
+    public init(
+        fillColor: UIColor? = nil, borderColor: UIColor? = nil, borderWidth: CGFloat = 2, handleColor: UIColor? = nil,
+        handleRingColor: UIColor = .white, handleDiameter: CGFloat = 12
+    ) {
+        self.fillColor = fillColor
+        self.borderColor = borderColor
+        self.borderWidth = borderWidth
+        self.handleColor = handleColor
+        self.handleRingColor = handleRingColor
+        self.handleDiameter = handleDiameter
     }
 }

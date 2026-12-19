@@ -85,13 +85,19 @@ Turn on ``SwiftGridView/SwiftGridView/isReorderingRows`` and a touch and hold on
 
 ### Selecting a Range
 
-Set ``SwiftGridView/SwiftGridView/selectionMode`` to ``SwiftGridSelectionMode/range`` and a tap selects a cell with a handle at its top-left and bottom-right corners; dragging a handle stretches the selection into a range of cells within the section, and the grid scrolls when the handle nears an edge. With a pointer on iPad, a click and drag selects a range and a shift-click stretches it. The range is the selection, reported by ``SwiftGridView/SwiftGridView/selectedRange``, and each cell in it draws its share above its content in the grid's tint. A cell that overrides `apply(_:)` must call `super` for it to show.
+Set ``SwiftGridView/SwiftGridView/selectionMode`` to ``SwiftGridSelectionMode/range`` and a tap selects a cell with a handle at its top-left and bottom-right corners; dragging a handle stretches the selection into a range of cells within the section, and the grid scrolls when the handle nears an edge. With a pointer on iPad, a click and drag selects a range and a shift-click stretches it. The range is the selection, reported by ``SwiftGridView/SwiftGridView/selectedRange``, and each cell in it draws its share above its content in the grid's tint. A cell that overrides `apply(_:)` must call `super` for it to show. ``SwiftGridView/SwiftGridView/selectedRangeStyle`` sets the range's fill and border and the handles' colors and size; by default they follow the grid's `tintColor`.
+
+Once the user lets go, ``SwiftGridViewDelegate/dataGridView(_:didFinishSelectingRange:)`` is the moment to offer actions: anchor an edit menu on ``SwiftGridView/SwiftGridView/rectForSelectedRange()``. A context menu on a cell in the range is a menu for the range: read ``SwiftGridView/SwiftGridView/selectedRange`` in ``SwiftGridViewDelegate/dataGridView(_:contextMenuConfigurationForCellAt:point:)``, and the grid lifts the whole visible range in the preview.
 
 - ``SwiftGridSelectionMode``
 - ``SwiftGridSelectionRange``
 - ``SwiftGridView/SwiftGridView/selectionMode``
 - ``SwiftGridView/SwiftGridView/selectedRange``
 - ``SwiftGridViewDelegate/dataGridView(_:didChangeSelectedRange:)``
+- ``SwiftGridViewDelegate/dataGridView(_:didFinishSelectingRange:)``
+- ``SwiftGridView/SwiftGridView/rectForSelectedRange()``
+- ``SwiftGridView/SwiftGridView/selectedRangeStyle``
+- ``SwiftGridSelectionStyle``
 - ``SwiftGridCell/isInSelectedRange``
 
 ### Cells and Reusable Views

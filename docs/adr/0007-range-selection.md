@@ -31,3 +31,5 @@ Because the layout already layers cells, frozen rows and columns, and pinned hea
 - Header and footer taps don't select ranges yet. Selecting a column from its header, or a row from its frozen first cell, can follow.
 - VoiceOver users can't drag handles. The range's cells should report the selected trait; an accessibility action to grow the range by a row or column can follow.
 - The auto-scroll that moving rows uses is shared with the handle drag rather than written twice.
+- The look is set through `selectedRangeStyle`, carried to cells and handles in their layout attributes like the range itself, so a style change re-applies to the visible ones only.
+- Actions on a range go through the menus apps already have rather than a menu the grid shows itself: a context menu on a cell in the range lifts the range and reads `selectedRange`, and `dataGridView(_:didFinishSelectingRange:)` with `rectForSelectedRange()` lets the app show its own edit menu when the user lets go. The grid stays out of presenting menus, which differs between iOS 15 and 16.

@@ -184,6 +184,13 @@ final class SGMockGeometryDelegate: SwiftGridViewDelegate {
         self.rangeChanges.append(range)
     }
 
+    /// Every range the user finished selecting, in order.
+    private(set) var finishedRanges: [SwiftGridSelectionRange] = []
+
+    func dataGridView(_ dataGridView: SwiftGridView, didFinishSelectingRange range: SwiftGridSelectionRange) {
+        self.finishedRanges.append(range)
+    }
+
     func dataGridView(_ dataGridView: SwiftGridView, didSelectCellAtIndexPath indexPath: IndexPath) {
         self.selectedCells.append(indexPath)
     }

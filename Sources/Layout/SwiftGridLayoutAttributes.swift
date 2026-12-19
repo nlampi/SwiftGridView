@@ -39,18 +39,23 @@ final class SwiftGridLayoutAttributes: UICollectionViewLayoutAttributes {
     /// border; nil for any other cell or view.
     nonisolated(unsafe) var selectedRangeEdges: UIRectEdge?
 
+    /// How the selected range and its handles are drawn, for a cell in the
+    /// range or a handle.
+    nonisolated(unsafe) var selectedRangeStyle: SwiftGridSelectionStyle?
+
     override func copy(with zone: NSZone? = nil) -> Any {
         let copy = super.copy(with: zone)
 
         (copy as? SwiftGridLayoutAttributes)?.contentInsets = self.contentInsets
         (copy as? SwiftGridLayoutAttributes)?.selectedRangeEdges = self.selectedRangeEdges
+        (copy as? SwiftGridLayoutAttributes)?.selectedRangeStyle = self.selectedRangeStyle
 
         return copy
     }
 
     override func isEqual(_ object: Any?) -> Bool {
         guard let other = object as? SwiftGridLayoutAttributes, other.contentInsets == self.contentInsets,
-            other.selectedRangeEdges == self.selectedRangeEdges
+            other.selectedRangeEdges == self.selectedRangeEdges, other.selectedRangeStyle == self.selectedRangeStyle
         else {
 
             return false

@@ -304,6 +304,19 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
         }
     }
 
+    /// How the selected range and its handles are drawn: their colors, the
+    /// border's width and the handles' size. By default they follow the grid's
+    /// `tintColor`.
+    open var selectedRangeStyle: SwiftGridSelectionStyle {
+        get {
+
+            return sgCollectionViewLayout.selectedRangeStyle
+        }
+        set {
+            sgCollectionViewLayout.selectedRangeStyle = newValue
+        }
+    }
+
     /**
      The range of cells selected in ``SwiftGridSelectionMode/range`` mode, or nil if none is.
 
@@ -815,6 +828,33 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
         }
 
         return (kind, convertCVIndexPathToSGIndexPath(attributes.indexPath))
+    }
+
+    /**
+     Where the selected range shows, to anchor a menu or popover on it once the user has selected it, say from
+     ``SwiftGridViewDelegate/dataGridView(_:didFinishSelectingRange:)``.
+
+     The rect is in the grid's content coordinates, as for `rectForCell(at:)`: convert it with `collectionView` as
+     the source view to place it in another view. It covers the range's cells where they are drawn, frozen rows and
+     columns where they are pinned, cut to the part not covered by the pinned grid header and footer.
+
+     - Returns: The rect of the range's visible part, or nil if no range is selected or none of it is in view.
+     */
+    open func rectForSelectedRange() -> CGRect? {
+        guard let range = sgCollectionViewLayout.selectedRange, let topLeft = rectForCell(at: range.topLeft),
+            let bottomRight = rectForCell(at: range.bottomRight)
+        else {
+
+            return nil
+        }
+
+        let layout = sgCollectionViewLayout!
+        var visible = layout.unobscuredVisibleRect
+        visible.origin.y += layout.pinnedGridHeaderHeight
+        visible.size.height = max(visible.height - layout.pinnedGridHeaderHeight - layout.pinnedGridFooterHeight, 0)
+        let rect = topLeft.union(bottomRight).intersection(visible)
+
+        return rect.isNull || rect.isEmpty ? nil : rect
     }
 
     /**
@@ -1405,6 +1445,24 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
             return nil
         }
 
+        // A menu on a cell in the selected range is for the range: lift what
+        // shows of all of it.
+        // The held cell's touch highlight would stand out in a picture of the
+        // whole range: clear it first, and take the picture after the update.
+        if let rect = contextMenuRangePreviewRect(),
+            let snapshot = {
+                collectionView.cellForItem(at: target.indexPath)?.isHighlighted = false
+
+                return collectionView.resizableSnapshotView(from: rect, afterScreenUpdates: true, withCapInsets: .zero)
+            }()
+        {
+            let parameters = UIPreviewParameters()
+            parameters.backgroundColor = backgroundColor ?? .systemBackground
+
+            return UITargetedPreview(
+                view: snapshot, parameters: parameters, target: UIPreviewTarget(container: collectionView, center: CGPoint(x: rect.midX, y: rect.midY)))
+        }
+
         let view: UIView?
 
         switch target.category {
@@ -1422,6 +1480,20 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
         }
 
         return UITargetedPreview(view: view)
+    }
+
+    /// What shows of the selected range, in content coordinates, when the
+    /// menu is for a cell in it and more than that cell shows; otherwise nil,
+    /// and the cell lifts on its own.
+    func contextMenuRangePreviewRect() -> CGRect? {
+        guard let target = sgContextMenuTarget, target.category == .cell, let range = sgCollectionViewLayout.selectedRange,
+            range.count > 1, range.contains(convertCVIndexPathToSGIndexPath(target.indexPath)), let rect = rectForSelectedRange()
+        else {
+
+            return nil
+        }
+
+        return rect
     }
 
     // MARK: - Moving Rows
@@ -1832,7 +1904,7 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
             return nil
         }
 
-        let reach: CGFloat = 22
+        let reach = max(22, sgCollectionViewLayout.selectedRangeStyle.handleDiameter / 2 + 10)
         var nearest: (handle: Int, distance: CGFloat)?
 
         for handle in 0..<2 {
@@ -1889,6 +1961,8 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
             dragRange(touch: touch)
         case .changed:
             dragRange(touch: touch)
+        case .ended:
+            endRangeDrag(finished: true)
         default:
             endRangeDrag()
         }
@@ -1974,10 +2048,21 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
         changeSelectedRange(to: SwiftGridSelectionRange(anchor: session.anchor, end: convertCVIndexPathToSGIndexPath(itemPath)))
     }
 
-    /// Ends stretching the range, leaving it as it is.
-    func endRangeDrag() {
-        sgRangeDragSession?.displayLink?.invalidate()
+    /// Ends stretching the range, leaving it as it is. When the user lets go,
+    /// rather than a reload or a mode change cutting the drag short, the
+    /// delegate hears they have finished selecting.
+    func endRangeDrag(finished: Bool = false) {
+        guard let session = sgRangeDragSession else {
+
+            return
+        }
+
+        session.displayLink?.invalidate()
         sgRangeDragSession = nil
+
+        if finished, let range = sgCollectionViewLayout.selectedRange {
+            delegate?.dataGridView(self, didFinishSelectingRange: range)
+        }
     }
 
     /// Scrolls while the touch is near an edge of the cells, then stretches the
@@ -2575,8 +2660,10 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
         // cell itself.
         guard selectionMode == .cells else {
             let convertedPath = convertCVIndexPathToSGIndexPath(indexPath)
-            changeSelectedRange(to: SwiftGridSelectionRange(cell: convertedPath))
+            let range = SwiftGridSelectionRange(cell: convertedPath)
+            changeSelectedRange(to: range)
             delegate?.dataGridView(self, didSelectCellAtIndexPath: convertedPath)
+            delegate?.dataGridView(self, didFinishSelectingRange: range)
 
             return false
         }
@@ -2588,7 +2675,8 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
     open func collectionView(_ collectionView: UICollectionView, didHighlightItemAt indexPath: IndexPath) {
         let convertedPath = convertCVIndexPathToSGIndexPath(indexPath)
 
-        if (rowSelectionEnabled) {
+        // Rows aren't selected in range mode, so they aren't highlighted.
+        if rowSelectionEnabled, selectionMode == .cells {
             toggleHighlightOnRowAtIndexPath(convertedPath, highlighted: true)
         }
     }
@@ -2597,7 +2685,7 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
     open func collectionView(_ collectionView: UICollectionView, didUnhighlightItemAt indexPath: IndexPath) {
         let convertedPath = convertCVIndexPathToSGIndexPath(indexPath)
 
-        if (rowSelectionEnabled) {
+        if rowSelectionEnabled, selectionMode == .cells {
             toggleHighlightOnRowAtIndexPath(convertedPath, highlighted: false)
         }
     }
@@ -2689,17 +2777,15 @@ final class SwiftGridRangeGestureDelegate: NSObject, UIGestureRecognizerDelegate
 /// in white. The grid's recognizers handle its touches.
 final class SwiftGridRangeHandleView: UICollectionReusableView {
     static let reuseIdentifier = "SwiftGridRangeHandle"
-    static let dotSize: CGFloat = 12
 
+    private(set) var style = SwiftGridSelectionStyle()
     private let dot = UIView()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
 
         isUserInteractionEnabled = false
-        dot.layer.cornerRadius = Self.dotSize / 2
         dot.layer.borderWidth = 2
-        dot.layer.borderColor = UIColor.white.cgColor
         dot.layer.shadowOpacity = 0.25
         dot.layer.shadowRadius = 1
         dot.layer.shadowOffset = CGSize(width: 0, height: 0.5)
@@ -2711,16 +2797,35 @@ final class SwiftGridRangeHandleView: UICollectionReusableView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    override func apply(_ layoutAttributes: UICollectionViewLayoutAttributes) {
+        super.apply(layoutAttributes)
+
+        if let style = (layoutAttributes as? SwiftGridLayoutAttributes)?.selectedRangeStyle, style != self.style {
+            self.style = style
+            tintColorDidChange()
+            setNeedsLayout()
+        }
+    }
+
     override func tintColorDidChange() {
         super.tintColorDidChange()
 
-        dot.backgroundColor = tintColor
+        dot.backgroundColor = style.handleColor ?? tintColor
+        dot.layer.borderColor = style.handleRingColor.resolvedColor(with: traitCollection).cgColor
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+
+        // A dynamic ring color resolves for the new appearance.
+        dot.layer.borderColor = style.handleRingColor.resolvedColor(with: traitCollection).cgColor
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
 
-        let size = Self.dotSize
+        let size = style.handleDiameter
+        dot.layer.cornerRadius = size / 2
         dot.frame = CGRect(x: (bounds.width - size) / 2, y: (bounds.height - size) / 2, width: size, height: size)
     }
 }

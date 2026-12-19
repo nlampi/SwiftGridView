@@ -48,6 +48,9 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
     private var pinningControl: UISegmentedControl!
     private var holdControl: UISegmentedControl!
     private var selectControl: UISegmentedControl!
+    /// Offers actions on a range once the user has selected it, on iOS 16 and
+    /// later.
+    private var rangeEditMenu: UIInteraction?
 
     /// The rows of each section in the order shown, by their original number,
     /// once a row has been moved; a section absent here is in order.
@@ -67,6 +70,12 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
         // The datasource and delegate are wired in code: SwiftGridView's pure-Swift
         // protocols cannot be connected as Interface Builder outlets.
         self.dataGridView.dataSource = self
+
+        if #available(iOS 16.0, *) {
+            let editMenu = UIEditMenuInteraction(delegate: self)
+            self.dataGridView.addInteraction(editMenu)
+            self.rangeEditMenu = editMenu
+        }
         self.dataGridView.delegate = self
 
         self.dataGridView.allowsSelection = true
@@ -693,6 +702,28 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
         NSLog("Selected range: section \(range.section), rows \(range.rows), columns \(range.columns), \(range.count) cells")
     }
 
+    // Once the user lets go of a range of several cells, offer to copy it in an
+    // edit menu over the range, as spreadsheets do.
+    func dataGridView(_ dataGridView: SwiftGridView, didFinishSelectingRange range: SwiftGridSelectionRange) {
+        guard #available(iOS 16.0, *), range.count > 1, let editMenu = self.rangeEditMenu as? UIEditMenuInteraction,
+            let rect = dataGridView.rectForSelectedRange()
+        else {
+
+            return
+        }
+
+        let anchor = dataGridView.convert(rect, from: dataGridView.collectionView)
+        editMenu.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: CGPoint(x: anchor.midX, y: anchor.minY)))
+    }
+
+    /// The range's cells as text, a line per row and a tab between columns.
+    private func text(of range: SwiftGridSelectionRange) -> String {
+
+        return range.rows.map { row in
+            range.columns.map { "(\(range.section), \($0), \(row))" }.joined(separator: "\t")
+        }.joined(separator: "\n")
+    }
+
     func dataGridView(_ dataGridView: SwiftGridView, didDeselectCellAtIndexPath indexPath: IndexPath) {
 
         NSLog("Deselected indexPath: (\(indexPath.sgSection), \(indexPath.sgColumn), \(indexPath.sgRow))")
@@ -757,6 +788,25 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
         -> UIContextMenuConfiguration?
     {
         let text = "(\(indexPath.sgSection), \(indexPath.sgColumn), \(indexPath.sgRow))"
+
+        // A cell in the selected range offers actions on the whole range, and
+        // the grid lifts the range in the preview.
+        if let range = dataGridView.selectedRange, range.count > 1, range.contains(indexPath) {
+            let rangeText = self.text(of: range)
+
+            return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
+                UIMenu(
+                    title: "\(range.count) cells",
+                    children: [
+                        UIAction(title: "Copy", image: UIImage(systemName: "doc.on.doc")) { _ in
+                            UIPasteboard.general.string = rangeText
+                        },
+                        UIAction(title: "Clear Selection", image: UIImage(systemName: "xmark.circle")) { _ in
+                            dataGridView.selectedRange = nil
+                        },
+                    ])
+            }
+        }
 
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
             UIMenu(
@@ -851,4 +901,24 @@ extension BasicTextReusableView: ZoomScalableText {
 
 extension BasicNibReusableView: ZoomScalableText {
     var zoomableLabel: UILabel? { self.textLabel }
+}
+
+@available(iOS 16.0, *)
+extension ViewController: UIEditMenuInteractionDelegate {
+    func editMenuInteraction(
+        _ interaction: UIEditMenuInteraction, menuFor configuration: UIEditMenuConfiguration, suggestedActions: [UIMenuElement]
+    ) -> UIMenu? {
+        guard let range = self.dataGridView.selectedRange else {
+
+            return nil
+        }
+
+        let rangeText = self.text(of: range)
+
+        return UIMenu(children: [
+            UIAction(title: "Copy \(range.count) Cells") { _ in
+                UIPasteboard.general.string = rangeText
+            }
+        ])
+    }
 }

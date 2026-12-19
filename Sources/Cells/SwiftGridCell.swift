@@ -27,7 +27,7 @@ import UIKit
 
  In ``SwiftGridSelectionMode/range`` mode the cell draws its share of the selected range above its content: a tint in
  the grid's `tintColor`, and a border on the edges that lie on the range's border. A subclass that overrides
- `apply(_:)` must call `super` for it to show.
+ `apply(_:)` must call `super` for it to show. ``SwiftGridView/selectedRangeStyle`` sets its colors and border.
  */
 open class SwiftGridCell: UICollectionViewCell {
     public override init(frame: CGRect) {
@@ -47,12 +47,14 @@ open class SwiftGridCell: UICollectionViewCell {
 
     /// Draws the selected range over the content, out of the way of touches.
     /// Made once the cell is first in a range.
-    private var rangeView: SwiftGridRangeView?
+    private(set) var rangeView: SwiftGridRangeView?
 
     open override func apply(_ layoutAttributes: UICollectionViewLayoutAttributes) {
         super.apply(layoutAttributes)
 
-        guard let edges = (layoutAttributes as? SwiftGridLayoutAttributes)?.selectedRangeEdges else {
+        let gridAttributes = layoutAttributes as? SwiftGridLayoutAttributes
+
+        guard let edges = gridAttributes?.selectedRangeEdges else {
             isInSelectedRange = false
             rangeView?.isHidden = true
 
@@ -71,6 +73,7 @@ open class SwiftGridCell: UICollectionViewCell {
             }()
 
         isInSelectedRange = true
+        view.style = gridAttributes?.selectedRangeStyle ?? SwiftGridSelectionStyle()
         view.edges = edges
         view.isHidden = false
         bringSubviewToFront(view)
@@ -100,7 +103,17 @@ open class SwiftGridCell: UICollectionViewCell {
 /// A cell's share of the selected range: a tint, and a border on the edges
 /// that lie on the range's border.
 final class SwiftGridRangeView: UIView {
-    static let borderWidth: CGFloat = 2
+    var style = SwiftGridSelectionStyle() {
+        didSet {
+            guard style != oldValue else {
+
+                return
+            }
+
+            applyColors()
+            setNeedsLayout()
+        }
+    }
 
     var edges: UIRectEdge = [] {
         didSet {
@@ -122,7 +135,7 @@ final class SwiftGridRangeView: UIView {
 
         isUserInteractionEnabled = false
         borders.forEach(addSubview)
-        tintColorDidChange()
+        applyColors()
     }
 
     required init?(coder: NSCoder) {
@@ -132,14 +145,18 @@ final class SwiftGridRangeView: UIView {
     override func tintColorDidChange() {
         super.tintColorDidChange()
 
-        backgroundColor = tintColor.withAlphaComponent(0.12)
-        borders.forEach { $0.backgroundColor = tintColor }
+        applyColors()
+    }
+
+    private func applyColors() {
+        backgroundColor = style.fillColor ?? tintColor.withAlphaComponent(0.12)
+        borders.forEach { $0.backgroundColor = style.borderColor ?? tintColor }
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
 
-        let width = Self.borderWidth
+        let width = style.borderWidth
         let frames = [
             CGRect(x: 0, y: 0, width: bounds.width, height: width),
             CGRect(x: 0, y: 0, width: width, height: bounds.height),
@@ -149,7 +166,7 @@ final class SwiftGridRangeView: UIView {
 
         for (index, border) in borders.enumerated() {
             border.frame = frames[index]
-            border.isHidden = !edges.contains(Self.edgeOrder[index])
+            border.isHidden = width <= 0 || !edges.contains(Self.edgeOrder[index])
         }
     }
 }

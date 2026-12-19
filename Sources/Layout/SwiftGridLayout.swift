@@ -264,6 +264,18 @@ class SwiftGridLayout: UICollectionViewLayout {
         }
     }
 
+    /// How the selected range and its handles are drawn.
+    var selectedRangeStyle = SwiftGridSelectionStyle() {
+        didSet {
+            guard selectedRangeStyle != oldValue, selectedRange != nil else {
+
+                return
+            }
+
+            self.invalidateLayout()
+        }
+    }
+
     // MARK: - Public Methods
 
     /**
@@ -536,6 +548,7 @@ class SwiftGridLayout: UICollectionViewLayout {
             if currentColumn == selectedRange.columns.lowerBound { edges.insert(.left) }
             if currentColumn == selectedRange.columns.upperBound { edges.insert(.right) }
             attributes.selectedRangeEdges = edges
+            attributes.selectedRangeStyle = selectedRangeStyle
         }
 
         // A row being moved leaves a gap where it is headed; a snapshot of it
@@ -1194,12 +1207,19 @@ class SwiftGridLayout: UICollectionViewLayout {
         return IndexPath(item: row * columnCount + column, section: section)
     }
 
-    /// The side of a range handle's square, centred on its corner.
-    static let rangeHandleSize: CGFloat = 24
+    /// The side of a range handle's square, centred on its corner: room for
+    /// its dot and shadow.
+    var rangeHandleSize: CGFloat {
+
+        return max(24, self.selectedRangeStyle.handleDiameter + 12)
+    }
 
     /// How far a handle's centre keeps inside the visible area, so the whole
     /// of its dot shows at the grid's edges.
-    static let rangeHandleInset: CGFloat = 8
+    var rangeHandleInset: CGFloat {
+
+        return self.selectedRangeStyle.handleDiameter / 2 + 2
+    }
 
     /// Set while a handle checks what is drawn over its corner, which must not
     /// look for handles in turn.
@@ -1224,7 +1244,7 @@ class SwiftGridLayout: UICollectionViewLayout {
         let itemPath = IndexPath(item: corner.sgRow * columnCount + corner.sgColumn, section: corner.sgSection)
         let cellFrame = self.layoutAttributesForItem(at: itemPath)?.frame ?? .zero
         var center = indexPath.item == 0 ? cellFrame.origin : CGPoint(x: cellFrame.maxX, y: cellFrame.maxY)
-        let size = Self.rangeHandleSize
+        let size = self.rangeHandleSize
 
         // The corner shows if the cell is what is drawn just inside it.
         let inward = indexPath.item == 0 ? CGPoint(x: center.x + 1, y: center.y + 1) : CGPoint(x: center.x - 1, y: center.y - 1)
@@ -1234,13 +1254,14 @@ class SwiftGridLayout: UICollectionViewLayout {
         self.isFindingRangeHandles = false
         let cornerShows = visibleRect.contains(inward) && topmost?.representedElementCategory == .cell && topmost?.indexPath == itemPath
 
-        let inset = Self.rangeHandleInset
+        let inset = self.rangeHandleInset
         center.x = min(max(center.x, visibleRect.minX + inset), max(visibleRect.maxX - inset, visibleRect.minX + inset))
         center.y = min(max(center.y, visibleRect.minY + inset), max(visibleRect.maxY - inset, visibleRect.minY + inset))
 
         attributes.frame = CGRect(x: center.x - size / 2, y: center.y - size / 2, width: size, height: size)
         attributes.zIndex = Self.zIndex(in: .rangeHandles, column: 0)
         attributes.isHidden = !cornerShows
+        attributes.selectedRangeStyle = selectedRangeStyle
 
         return attributes
     }

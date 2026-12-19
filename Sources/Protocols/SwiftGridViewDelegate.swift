@@ -317,6 +317,19 @@ public protocol SwiftGridViewDelegate: AnyObject {
      - Parameter range: The range now selected, or nil if none is.
      */
     func dataGridView(_ dataGridView: SwiftGridView, didChangeSelectedRange range: SwiftGridSelectionRange?)
+
+    /**
+     Called once the user has finished selecting a range: when they tap a cell, let go of a handle, or end a pointer
+     click or drag. ``dataGridView(_:didChangeSelectedRange:)`` has already reported each step on the way. Not called
+     when the app sets the range, or when a reload or a mode change cuts a drag short.
+
+     A good moment to offer actions on the range: anchor an edit menu or popover on
+     ``SwiftGridView/rectForSelectedRange()``.
+
+     - Parameter dataGridView: The swift grid view instance.
+     - Parameter range: The range the user selected.
+     */
+    func dataGridView(_ dataGridView: SwiftGridView, didFinishSelectingRange range: SwiftGridSelectionRange)
 }
 
 // MARK: - Default Implementations
@@ -336,6 +349,8 @@ extension SwiftGridViewDelegate {
     }
 
     public func dataGridView(_ dataGridView: SwiftGridView, didChangeSelectedRange range: SwiftGridSelectionRange?) {}
+
+    public func dataGridView(_ dataGridView: SwiftGridView, didFinishSelectingRange range: SwiftGridSelectionRange) {}
 
     public func heightForGridHeaderInDataGridView(_ dataGridView: SwiftGridView) -> CGFloat {
         return 0
