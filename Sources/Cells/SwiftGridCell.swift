@@ -23,7 +23,11 @@ import Foundation
 import UIKit
 
 /**
- `SwiftGridCell` is the base cell type used by the `SwiftGridView` class. This class inherits from `UICollectionViewCell` and doesn't currently have much further funcitonality.
+ `SwiftGridCell` is the base cell type used by the `SwiftGridView` class. This class inherits from `UICollectionViewCell`.
+
+ In ``SwiftGridSelectionMode/range`` mode the cell draws its share of the selected range above its content: a tint in
+ the grid's `tintColor`, and a border on the edges that lie on the range's border. A subclass that overrides
+ `apply(_:)` must call `super` for it to show.
  */
 open class SwiftGridCell: UICollectionViewCell {
     public override init(frame: CGRect) {
@@ -38,6 +42,50 @@ open class SwiftGridCell: UICollectionViewCell {
         self.backgroundColor = UIColor.clear
     }
 
+    /// Whether the cell is in the grid's selected range.
+    public private(set) var isInSelectedRange: Bool = false
+
+    /// Draws the selected range over the content, out of the way of touches.
+    /// Made once the cell is first in a range.
+    private var rangeView: SwiftGridRangeView?
+
+    open override func apply(_ layoutAttributes: UICollectionViewLayoutAttributes) {
+        super.apply(layoutAttributes)
+
+        guard let edges = (layoutAttributes as? SwiftGridLayoutAttributes)?.selectedRangeEdges else {
+            isInSelectedRange = false
+            rangeView?.isHidden = true
+
+            return
+        }
+
+        let view =
+            rangeView
+            ?? {
+                let view = SwiftGridRangeView(frame: bounds)
+                view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                addSubview(view)
+                rangeView = view
+
+                return view
+            }()
+
+        isInSelectedRange = true
+        view.edges = edges
+        view.isHidden = false
+        bringSubviewToFront(view)
+    }
+
+    open override var accessibilityTraits: UIAccessibilityTraits {
+        get {
+
+            return isInSelectedRange ? super.accessibilityTraits.union(.selected) : super.accessibilityTraits
+        }
+        set {
+            super.accessibilityTraits = newValue
+        }
+    }
+
     /**
      Returns the reuse identifier string to be used for the cell. Override to provide a custom identifier.
 
@@ -46,5 +94,62 @@ open class SwiftGridCell: UICollectionViewCell {
     open class func reuseIdentifier() -> String {
 
         return "SwiftGridCellReuseId"
+    }
+}
+
+/// A cell's share of the selected range: a tint, and a border on the edges
+/// that lie on the range's border.
+final class SwiftGridRangeView: UIView {
+    static let borderWidth: CGFloat = 2
+
+    var edges: UIRectEdge = [] {
+        didSet {
+            guard edges != oldValue else {
+
+                return
+            }
+
+            setNeedsLayout()
+        }
+    }
+
+    /// Top, left, bottom and right, in the order of `edgeOrder`.
+    private let borders: [UIView] = (0..<4).map { _ in UIView() }
+    private static let edgeOrder: [UIRectEdge] = [.top, .left, .bottom, .right]
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+
+        isUserInteractionEnabled = false
+        borders.forEach(addSubview)
+        tintColorDidChange()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func tintColorDidChange() {
+        super.tintColorDidChange()
+
+        backgroundColor = tintColor.withAlphaComponent(0.12)
+        borders.forEach { $0.backgroundColor = tintColor }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+
+        let width = Self.borderWidth
+        let frames = [
+            CGRect(x: 0, y: 0, width: bounds.width, height: width),
+            CGRect(x: 0, y: 0, width: width, height: bounds.height),
+            CGRect(x: 0, y: bounds.height - width, width: bounds.width, height: width),
+            CGRect(x: bounds.width - width, y: 0, width: width, height: bounds.height),
+        ]
+
+        for (index, border) in borders.enumerated() {
+            border.frame = frames[index]
+            border.isHidden = !edges.contains(Self.edgeOrder[index])
+        }
     }
 }

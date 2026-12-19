@@ -83,6 +83,17 @@ Turn on ``SwiftGridView/SwiftGridView/isReorderingRows`` and a touch and hold on
 - ``SwiftGridViewDelegate/dataGridView(_:didBeginMovingRowAt:)``
 - ``SwiftGridViewDelegate/dataGridView(_:didEndMovingRowAt:to:)``
 
+### Selecting a Range
+
+Set ``SwiftGridView/SwiftGridView/selectionMode`` to ``SwiftGridSelectionMode/range`` and a tap selects a cell with a handle at its top-left and bottom-right corners; dragging a handle stretches the selection into a range of cells within the section, and the grid scrolls when the handle nears an edge. With a pointer on iPad, a click and drag selects a range and a shift-click stretches it. The range is the selection, reported by ``SwiftGridView/SwiftGridView/selectedRange``, and each cell in it draws its share above its content in the grid's tint. A cell that overrides `apply(_:)` must call `super` for it to show.
+
+- ``SwiftGridSelectionMode``
+- ``SwiftGridSelectionRange``
+- ``SwiftGridView/SwiftGridView/selectionMode``
+- ``SwiftGridView/SwiftGridView/selectedRange``
+- ``SwiftGridViewDelegate/dataGridView(_:didChangeSelectedRange:)``
+- ``SwiftGridCell/isInSelectedRange``
+
 ### Cells and Reusable Views
 
 - ``SwiftGridCell``

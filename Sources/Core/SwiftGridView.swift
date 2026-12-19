@@ -32,6 +32,9 @@ public let SwiftGridElementKindSectionHeader: String = "UICollectionElementKindS
 public let SwiftGridElementKindFooter: String = "SwiftGridElementKindFooter"
 /// String identifier for Section Footer elements (matches `UICollectionView.elementKindSectionFooter`)
 public let SwiftGridElementKindSectionFooter: String = "UICollectionElementKindSectionFooter"
+/// The handles at the corners of the selected range, which the grid supplies
+/// itself.
+let SwiftGridElementKindRangeHandle: String = "SwiftGridElementKindRangeHandle"
 
 // MARK: - SwiftGridView Class
 
@@ -69,6 +72,11 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
         // view's own context menus don't reach.
         collectionView.addInteraction(UIContextMenuInteraction(delegate: self))
         collectionView.addGestureRecognizer(sgRowMoveRecognizer)
+        collectionView.addGestureRecognizer(sgRangeHandleRecognizer)
+        collectionView.addGestureRecognizer(sgRangePointerRecognizer)
+        collectionView.register(
+            SwiftGridRangeHandleView.self, forSupplementaryViewOfKind: SwiftGridElementKindRangeHandle,
+            withReuseIdentifier: SwiftGridRangeHandleView.reuseIdentifier)
 
         // Zooms and invalidations rebuild the size in the layout, which reports
         // each rebuild. reloadData() reports its own once the reload is done.
@@ -118,6 +126,38 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
         return recognizer
     }()
     fileprivate(set) var sgRowMoveSession: SwiftGridRowMoveSession?
+
+    /// Decides when the range recognizers begin, apart from the grid, whose
+    /// own `gestureRecognizerShouldBegin(_:)` is UIView's.
+    fileprivate lazy var sgRangeGestureDelegate = SwiftGridRangeGestureDelegate(grid: self)
+    /// Drags a handle of the selected range with a finger or pencil. It begins
+    /// on touch down near a handle, before the scroll view's pan can.
+    fileprivate(set) lazy var sgRangeHandleRecognizer: UILongPressGestureRecognizer = {
+        let recognizer = UILongPressGestureRecognizer(target: self, action: #selector(SwiftGridView.handleRangeGesture(_:)))
+        recognizer.minimumPressDuration = 0
+        recognizer.allowableMovement = .greatestFiniteMagnitude
+        recognizer.allowedTouchTypes = [UITouch.TouchType.direct.rawValue as NSNumber, UITouch.TouchType.pencil.rawValue as NSNumber]
+        recognizer.delegate = sgRangeGestureDelegate
+        recognizer.isEnabled = false
+
+        return recognizer
+    }()
+    /// Selects, stretches and shift-clicks a range with a pointer on iPad.
+    fileprivate(set) lazy var sgRangePointerRecognizer: UILongPressGestureRecognizer = {
+        let recognizer = UILongPressGestureRecognizer(target: self, action: #selector(SwiftGridView.handleRangeGesture(_:)))
+        recognizer.minimumPressDuration = 0
+        recognizer.allowableMovement = .greatestFiniteMagnitude
+        recognizer.allowedTouchTypes = [UITouch.TouchType.indirectPointer.rawValue as NSNumber]
+        recognizer.delegate = sgRangeGestureDelegate
+        recognizer.isEnabled = false
+
+        return recognizer
+    }()
+    fileprivate(set) var sgRangeDragSession: SwiftGridRangeDragSession?
+    /// Where, in content coordinates, the touch came down that a range
+    /// recognizer was allowed to begin for. The recognizer reports that it
+    /// began a moment later, when the touch may have moved off the handle.
+    fileprivate var sgRangeGestureStart: CGPoint?
     fileprivate var sgSectionCount: Int {
         get {
             if (_sgSectionCount == 0) {
@@ -226,6 +266,63 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
         didSet {
             // Disabling the recognizer cancels it, which ends any move.
             sgRowMoveRecognizer.isEnabled = isReorderingRows
+        }
+    }
+
+    /**
+     How the user selects cells. ``SwiftGridSelectionMode/cells``, the default, selects them one by one, as
+     `allowsMultipleSelection` and `rowSelectionEnabled` say.
+
+     In ``SwiftGridSelectionMode/range`` mode a tap selects a cell and shows a handle at its top-left and bottom-right
+     corners; dragging a handle stretches the selection into a range of cells within the section, scrolling near the
+     grid's edges. With a pointer on iPad, a click and drag selects a range and a shift-click stretches it. The range,
+     reported by ``selectedRange``, is the selection: no cell is selected one by one, `indexPathsForSelectedItems` is
+     empty, and `allowsMultipleSelection` and `rowSelectionEnabled` don't apply. `allowsSelection` still turns taps
+     off, and ``SwiftGridViewDelegate/dataGridView(_:didSelectCellAtIndexPath:)`` still reports the tapped cell.
+
+     Switching to range mode deselects every cell; switching back clears the range.
+     */
+    open var selectionMode: SwiftGridSelectionMode = .cells {
+        didSet {
+            guard selectionMode != oldValue else {
+
+                return
+            }
+
+            let ranges = selectionMode == .range
+            sgRangeHandleRecognizer.isEnabled = ranges
+            sgRangePointerRecognizer.isEnabled = ranges
+
+            if ranges {
+                for indexPath in collectionView.indexPathsForSelectedItems ?? [] {
+                    collectionView.deselectItem(at: indexPath, animated: false)
+                }
+            } else {
+                endRangeDrag()
+                changeSelectedRange(to: nil)
+            }
+        }
+    }
+
+    /**
+     The range of cells selected in ``SwiftGridSelectionMode/range`` mode, or nil if none is.
+
+     Set it to select a range from code. A range reaching past the grid's rows or columns is cut back to fit, and one
+     in a section with no cells clears the selection. Setting it in ``SwiftGridSelectionMode/cells`` mode does
+     nothing. The delegate hears every change in ``SwiftGridViewDelegate/dataGridView(_:didChangeSelectedRange:)``.
+     */
+    open var selectedRange: SwiftGridSelectionRange? {
+        get {
+
+            return sgCollectionViewLayout.selectedRange
+        }
+        set {
+            guard selectionMode == .range else {
+
+                return
+            }
+
+            changeSelectedRange(to: newValue)
         }
     }
 
@@ -580,8 +677,10 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
         // the zoom scale would be left out of sync with the grid.
         let previousZoomScale = sgCollectionViewLayout.zoomScale
 
-        // Rows may have changed under a move in progress: drop it.
+        // Rows may have changed under a move or a range drag in progress:
+        // drop them.
         abandonRowMove()
+        endRangeDrag()
 
         _sgSectionCount = 0
         _sgColumnCount = 0
@@ -618,6 +717,9 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
         }
 
         contentHeightMayHaveChanged()
+
+        // Keep the range within what the grid now has.
+        changeSelectedRange(to: sgCollectionViewLayout.selectedRange)
 
         if sgCollectionViewLayout.zoomScale != previousZoomScale {
             delegate?.dataGridView(self, didChangeZoomScale: sgCollectionViewLayout.zoomScale)
@@ -1472,37 +1574,9 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
             return
         }
 
-        let layout = sgCollectionViewLayout!
-        let area = collectionView.frame.inset(by: collectionView.adjustedContentInset)
-        let top = area.minY + layout.pinnedGridHeaderHeight
-        let bottom = area.maxY - layout.pinnedGridFooterHeight
-        let zone = min(60, (bottom - top) / 4)
-        let speed: CGFloat
-
-        if session.touchY < top + zone {
-            speed = -(1 - max(session.touchY - top, 0) / zone)
-        } else if session.touchY > bottom - zone {
-            speed = 1 - max(bottom - session.touchY, 0) / zone
-        } else {
-
-            return
-        }
-
-        // Scroll no further than brings the row's section to the edge: the row
-        // cannot leave it.
-        let section = session.section
-        let offsets = layout.displayedRowOffsets(inSection: section)
-        let rowsTop = layout.rowsTop(inSection: section)
-        let sectionTop = rowsTop + offsets[layout.frozenRowCount(inSection: section)]
-        let sectionBottom = rowsTop + offsets[offsets.count - 1]
-        let inset = collectionView.adjustedContentInset
-        let currentY = collectionView.contentOffset.y
-        let minOffsetY = max(-inset.top, min(sectionTop - (top - collectionView.frame.minY), currentY))
-        let maxOffsetY = min(
-            max(-inset.top, collectionView.contentSize.height + inset.bottom - collectionView.bounds.height),
-            max(sectionBottom - (bottom - collectionView.frame.minY), currentY))
-        let step = speed * 900 * CGFloat(displayLink.targetTimestamp - displayLink.timestamp)
-        let offsetY = min(max(currentY + step, minOffsetY), maxOffsetY)
+        let area = autoScrollArea
+        let speed = Self.autoScrollSpeed(at: session.touchY, from: area.minY, to: area.maxY)
+        let offsetY = autoScrolledOffsetY(speed: speed, inSection: session.section, area: area, displayLink: displayLink)
 
         guard offsetY != collectionView.contentOffset.y else {
 
@@ -1511,6 +1585,86 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
 
         collectionView.contentOffset.y = offsetY
         retargetRowMove(session)
+    }
+
+    // MARK: - Auto-Scrolling
+
+    /// Where cells scroll, in the grid's coordinates: inside the content inset,
+    /// below the pinned grid header, above the pinned grid footer and right of
+    /// the frozen columns.
+    fileprivate var autoScrollArea: CGRect {
+        let layout = sgCollectionViewLayout!
+        let area = collectionView.frame.inset(by: collectionView.adjustedContentInset)
+        let top = area.minY + layout.pinnedGridHeaderHeight
+        let bottom = area.maxY - layout.pinnedGridFooterHeight
+        let left = min(area.minX + layout.frozenColumnsWidth, area.maxX)
+
+        return CGRect(x: left, y: top, width: area.maxX - left, height: max(bottom - top, 0))
+    }
+
+    /// How fast to scroll for a touch at `position`, from -1 to 1: faster the
+    /// further it is into the zone by either edge, toward that edge, and 0
+    /// outside the zones.
+    static func autoScrollSpeed(at position: CGFloat, from low: CGFloat, to high: CGFloat) -> CGFloat {
+        let zone = min(60, (high - low) / 4)
+
+        guard zone > 0 else {
+
+            return 0
+        }
+
+        if position < low + zone {
+
+            return -(1 - max(position - low, 0) / zone)
+        } else if position > high - zone {
+
+            return 1 - max(high - position, 0) / zone
+        }
+
+        return 0
+    }
+
+    /// The vertical offset to scroll to at `speed` for one frame, up to 900
+    /// points a second, and no further than brings a section's rows below its
+    /// frozen ones to the edge: what is dragged cannot leave the section.
+    fileprivate func autoScrolledOffsetY(speed: CGFloat, inSection section: Int, area: CGRect, displayLink: CADisplayLink) -> CGFloat {
+        let currentY = collectionView.contentOffset.y
+
+        guard speed != 0 else {
+
+            return currentY
+        }
+
+        let layout = sgCollectionViewLayout!
+        let offsets = layout.displayedRowOffsets(inSection: section)
+        let rowsTop = layout.rowsTop(inSection: section)
+        let sectionTop = rowsTop + offsets[layout.frozenRowCount(inSection: section)]
+        let sectionBottom = rowsTop + offsets[offsets.count - 1]
+        let inset = collectionView.adjustedContentInset
+        let minOffsetY = max(-inset.top, min(sectionTop - (area.minY - collectionView.frame.minY), currentY))
+        let maxOffsetY = min(
+            max(-inset.top, collectionView.contentSize.height + inset.bottom - collectionView.bounds.height),
+            max(sectionBottom - (area.maxY - collectionView.frame.minY), currentY))
+        let step = speed * 900 * CGFloat(displayLink.targetTimestamp - displayLink.timestamp)
+
+        return min(max(currentY + step, minOffsetY), maxOffsetY)
+    }
+
+    /// The horizontal offset to scroll to at `speed` for one frame, within the
+    /// content.
+    fileprivate func autoScrolledOffsetX(speed: CGFloat, displayLink: CADisplayLink) -> CGFloat {
+        let currentX = collectionView.contentOffset.x
+
+        guard speed != 0 else {
+
+            return currentX
+        }
+
+        let inset = collectionView.adjustedContentInset
+        let maxOffsetX = max(-inset.left, collectionView.contentSize.width + inset.right - collectionView.bounds.width)
+        let step = speed * 900 * CGFloat(displayLink.targetTimestamp - displayLink.timestamp)
+
+        return min(max(currentX + step, -inset.left), maxOffsetX)
     }
 
     /// Drops the row where it is headed, or, cancelled, back where it started.
@@ -1623,6 +1777,232 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
 
         delegate?.dataGridView(
             self, didEndMovingRowAt: rowIndexPath(session.row, inSection: session.section), to: rowIndexPath(session.row, inSection: session.section))
+    }
+
+    // MARK: - Selecting a Range
+
+    /// Selects a range, cut back to fit the grid, and tells the delegate if it
+    /// changed.
+    fileprivate func changeSelectedRange(to range: SwiftGridSelectionRange?) {
+        let fitted = range.flatMap(fittedRange(_:))
+
+        guard fitted != sgCollectionViewLayout.selectedRange else {
+
+            return
+        }
+
+        sgCollectionViewLayout.selectedRange = fitted
+        delegate?.dataGridView(self, didChangeSelectedRange: fitted)
+    }
+
+    /// A range with its corners moved into the grid's rows and columns, or nil
+    /// if its section has no cells.
+    fileprivate func fittedRange(_ range: SwiftGridSelectionRange) -> SwiftGridSelectionRange? {
+        let section = range.section
+
+        guard dataSource != nil, section >= 0, section < collectionView.numberOfSections else {
+
+            return nil
+        }
+
+        let rowCount = numberOfRowsInSection(section)
+        let columnCount = sgColumnCount
+
+        guard rowCount > 0, columnCount > 0 else {
+
+            return nil
+        }
+
+        func fit(_ indexPath: IndexPath) -> IndexPath {
+
+            return IndexPath(
+                forSGRow: min(max(indexPath.sgRow, 0), rowCount - 1), atColumn: min(max(indexPath.sgColumn, 0), columnCount - 1),
+                inSection: section)
+        }
+
+        return SwiftGridSelectionRange(anchor: fit(range.anchor), end: fit(range.end))
+    }
+
+    /// The handle of the selected range within reach of a point in content
+    /// coordinates, the nearer if both are: 0 at the top-left corner, 1 at the
+    /// bottom-right.
+    func rangeHandle(at point: CGPoint) -> Int? {
+        guard let range = sgCollectionViewLayout.selectedRange else {
+
+            return nil
+        }
+
+        let reach: CGFloat = 22
+        var nearest: (handle: Int, distance: CGFloat)?
+
+        for handle in 0..<2 {
+            let attributes = sgCollectionViewLayout.layoutAttributesForRangeHandle(at: IndexPath(item: handle, section: range.section))
+
+            guard !attributes.isHidden else {
+
+                continue
+            }
+
+            let frame = attributes.frame
+            let distance = hypot(frame.midX - point.x, frame.midY - point.y)
+
+            if distance <= reach, distance < nearest?.distance ?? .greatestFiniteMagnitude {
+                nearest = (handle, distance)
+            }
+        }
+
+        return nearest?.handle
+    }
+
+    /// Whether a range recognizer may begin: a finger or pencil only on a
+    /// handle, a pointer's primary button also on a cell.
+    func rangeGestureShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+        guard selectionMode == .range, allowsSelection, !suppressesSelectionForZoom, sgRowMoveSession == nil, dataSource != nil else {
+
+            return false
+        }
+
+        let point = recognizer.location(in: collectionView)
+        let begins: Bool
+
+        if recognizer === sgRangePointerRecognizer {
+            begins = recognizer.buttonMask == .primary && (rangeHandle(at: point) != nil || indexPathForItem(at: point) != nil)
+        } else {
+            begins = rangeHandle(at: point) != nil
+        }
+
+        sgRangeGestureStart = begins ? point : nil
+
+        return begins
+    }
+
+    @objc internal func handleRangeGesture(_ recognizer: UILongPressGestureRecognizer) {
+        let touch = recognizer.location(in: self)
+
+        switch recognizer.state {
+        case .began:
+            // Pick up what was under the touch when it came down, then follow
+            // it to where it is now.
+            let start = sgRangeGestureStart ?? convert(touch, to: collectionView)
+            sgRangeGestureStart = nil
+            beginRangeDrag(at: start, touch: convert(start, from: collectionView), extending: recognizer.modifierFlags.contains(.shift))
+            dragRange(touch: touch)
+        case .changed:
+            dragRange(touch: touch)
+        default:
+            endRangeDrag()
+        }
+    }
+
+    /**
+     Starts stretching the range from a point in content coordinates: from a
+     handle there, its opposite corner staying put; otherwise from the cell
+     there, which a pointer click selects, or with shift held stretches the
+     range to.
+
+     - Parameter point: Where the drag starts, in content coordinates.
+     - Parameter touch: The same point in the grid's coordinates.
+     - Parameter extending: Whether to stretch the range to the cell rather
+       than select it.
+     */
+    func beginRangeDrag(at point: CGPoint, touch: CGPoint, extending: Bool = false) {
+        guard sgRangeDragSession == nil else {
+
+            return
+        }
+
+        // A handle sits on a corner shared by four cells: track the middle of
+        // its own corner cell instead, as far from the touch as it started.
+        var offset = CGVector.zero
+
+        if let handle = rangeHandle(at: point), let range = sgCollectionViewLayout.selectedRange {
+            let anchor = handle == 0 ? range.bottomRight : range.topLeft
+            let corner = handle == 0 ? range.topLeft : range.bottomRight
+            changeSelectedRange(to: SwiftGridSelectionRange(anchor: anchor, end: corner))
+
+            if let frame = rectForCell(at: corner) {
+                offset = CGVector(dx: frame.midX - point.x, dy: frame.midY - point.y)
+            }
+        } else if let cell = indexPathForItem(at: point) {
+            if extending, let range = sgCollectionViewLayout.selectedRange, range.section == cell.sgSection {
+                changeSelectedRange(to: SwiftGridSelectionRange(anchor: range.anchor, end: cell))
+            } else {
+                changeSelectedRange(to: SwiftGridSelectionRange(cell: cell))
+                delegate?.dataGridView(self, didSelectCellAtIndexPath: cell)
+            }
+        }
+
+        guard let range = sgCollectionViewLayout.selectedRange else {
+
+            return
+        }
+
+        let session = SwiftGridRangeDragSession(anchor: range.anchor, touch: touch, offset: offset)
+        let displayLink = CADisplayLink(target: self, selector: #selector(SwiftGridView.autoScrollRangeDrag(_:)))
+        displayLink.add(to: .main, forMode: .common)
+        session.displayLink = displayLink
+        sgRangeDragSession = session
+    }
+
+    /// Stretches the range to the cell nearest the touch, in the grid's
+    /// coordinates, within the anchor's section.
+    func dragRange(touch: CGPoint) {
+        guard let session = sgRangeDragSession else {
+
+            return
+        }
+
+        session.touch = touch
+        stretchRange(session)
+    }
+
+    fileprivate func stretchRange(_ session: SwiftGridRangeDragSession) {
+        // Look among the cells the user can see: past the edges, or over a
+        // pinned header or footer, the nearest visible row or column counts.
+        let scrollArea = autoScrollArea
+        let area = collectionView.frame.inset(by: collectionView.adjustedContentInset)
+        let touch = CGPoint(
+            x: min(max(session.touch.x + session.offset.dx, area.minX + 0.5), area.maxX - 0.5),
+            y: min(max(session.touch.y + session.offset.dy, scrollArea.minY + 0.5), max(scrollArea.maxY - 0.5, scrollArea.minY + 0.5)))
+        let section = session.anchor.sgSection
+
+        guard let itemPath = sgCollectionViewLayout.cellIndexPath(nearest: convert(touch, to: collectionView), inSection: section) else {
+
+            return
+        }
+
+        changeSelectedRange(to: SwiftGridSelectionRange(anchor: session.anchor, end: convertCVIndexPathToSGIndexPath(itemPath)))
+    }
+
+    /// Ends stretching the range, leaving it as it is.
+    func endRangeDrag() {
+        sgRangeDragSession?.displayLink?.invalidate()
+        sgRangeDragSession = nil
+    }
+
+    /// Scrolls while the touch is near an edge of the cells, then stretches the
+    /// range to what came into view.
+    @objc internal func autoScrollRangeDrag(_ displayLink: CADisplayLink) {
+        guard let session = sgRangeDragSession else {
+            displayLink.invalidate()
+
+            return
+        }
+
+        let area = autoScrollArea
+        let offset = CGPoint(
+            x: autoScrolledOffsetX(speed: Self.autoScrollSpeed(at: session.touch.x, from: area.minX, to: area.maxX), displayLink: displayLink),
+            y: autoScrolledOffsetY(
+                speed: Self.autoScrollSpeed(at: session.touch.y, from: area.minY, to: area.maxY), inSection: session.anchor.sgSection,
+                area: area, displayLink: displayLink))
+
+        guard offset != collectionView.contentOffset else {
+
+            return
+        }
+
+        collectionView.contentOffset = offset
+        stretchRange(session)
     }
 
     // MARK: - SwiftGridReusableViewDelegate Methods
@@ -2053,6 +2433,12 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
     open func collectionView(_ collectionView: UICollectionView, viewForSupplementaryElementOfKind kind: String, at indexPath: IndexPath)
         -> UICollectionReusableView
     {
+        if kind == SwiftGridElementKindRangeHandle {
+
+            return collectionView.dequeueReusableSupplementaryView(
+                ofKind: kind, withReuseIdentifier: SwiftGridRangeHandleView.reuseIdentifier, for: indexPath)
+        }
+
         var reusableView: SwiftGridReusableView
         let convertedPath = convertCVIndexPathToSGIndexPath(indexPath)
 
@@ -2180,8 +2566,22 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
 
     /// Internal to SwiftGridView, do not use
     open func collectionView(_ collectionView: UICollectionView, shouldSelectItemAt indexPath: IndexPath) -> Bool {
+        guard !suppressesSelectionForZoom else {
 
-        return !suppressesSelectionForZoom
+            return false
+        }
+
+        // In range mode a tap selects a range of the one cell rather than the
+        // cell itself.
+        guard selectionMode == .cells else {
+            let convertedPath = convertCVIndexPathToSGIndexPath(indexPath)
+            changeSelectedRange(to: SwiftGridSelectionRange(cell: convertedPath))
+            delegate?.dataGridView(self, didSelectCellAtIndexPath: convertedPath)
+
+            return false
+        }
+
+        return true
     }
 
     /// Internal to SwiftGridView, do not use
@@ -2249,5 +2649,78 @@ final class SwiftGridRowMoveSession {
         self.snapshot = snapshot
         self.touchOffset = touchOffset
         self.touchY = touchY
+    }
+}
+
+/// A range being stretched: the corner that stays put, the touch, and the
+/// display link that scrolls near the edges.
+@MainActor
+final class SwiftGridRangeDragSession {
+    let anchor: IndexPath
+    /// In the grid's coordinates.
+    var touch: CGPoint
+    /// From the touch to the point the range stretches to: for a handle, the
+    /// middle of its corner cell when the drag began.
+    let offset: CGVector
+    var displayLink: CADisplayLink?
+
+    init(anchor: IndexPath, touch: CGPoint, offset: CGVector) {
+        self.anchor = anchor
+        self.touch = touch
+        self.offset = offset
+    }
+}
+
+/// Lets the range recognizers begin only where they apply.
+final class SwiftGridRangeGestureDelegate: NSObject, UIGestureRecognizerDelegate {
+    weak var grid: SwiftGridView?
+
+    init(grid: SwiftGridView) {
+        self.grid = grid
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+
+        return grid?.rangeGestureShouldBegin(gestureRecognizer) ?? false
+    }
+}
+
+/// A handle at a corner of the selected range: a dot in the grid's tint, ringed
+/// in white. The grid's recognizers handle its touches.
+final class SwiftGridRangeHandleView: UICollectionReusableView {
+    static let reuseIdentifier = "SwiftGridRangeHandle"
+    static let dotSize: CGFloat = 12
+
+    private let dot = UIView()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+
+        isUserInteractionEnabled = false
+        dot.layer.cornerRadius = Self.dotSize / 2
+        dot.layer.borderWidth = 2
+        dot.layer.borderColor = UIColor.white.cgColor
+        dot.layer.shadowOpacity = 0.25
+        dot.layer.shadowRadius = 1
+        dot.layer.shadowOffset = CGSize(width: 0, height: 0.5)
+        addSubview(dot)
+        tintColorDidChange()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func tintColorDidChange() {
+        super.tintColorDidChange()
+
+        dot.backgroundColor = tintColor
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+
+        let size = Self.dotSize
+        dot.frame = CGRect(x: (bounds.width - size) / 2, y: (bounds.height - size) / 2, width: size, height: size)
     }
 }

@@ -305,6 +305,18 @@ public protocol SwiftGridViewDelegate: AnyObject {
      - Parameter destinationIndexPath: Swift Grid index path of the row after the move, with column 0.
      */
     func dataGridView(_ dataGridView: SwiftGridView, didEndMovingRowAt sourceIndexPath: IndexPath, to destinationIndexPath: IndexPath)
+
+    // MARK: Selecting a Range
+
+    /**
+     Called whenever the selected range changes in ``SwiftGridSelectionMode/range`` mode: as the user taps a cell or
+     drags a handle, when the app sets ``SwiftGridView/selectedRange``, and when a reload shrinks or clears it. Not
+     called when the range is set to the one already selected.
+
+     - Parameter dataGridView: The swift grid view instance.
+     - Parameter range: The range now selected, or nil if none is.
+     */
+    func dataGridView(_ dataGridView: SwiftGridView, didChangeSelectedRange range: SwiftGridSelectionRange?)
 }
 
 // MARK: - Default Implementations
@@ -322,6 +334,8 @@ extension SwiftGridViewDelegate {
 
     public func dataGridView(_ dataGridView: SwiftGridView, didEndMovingRowAt sourceIndexPath: IndexPath, to destinationIndexPath: IndexPath) {
     }
+
+    public func dataGridView(_ dataGridView: SwiftGridView, didChangeSelectedRange range: SwiftGridSelectionRange?) {}
 
     public func heightForGridHeaderInDataGridView(_ dataGridView: SwiftGridView) -> CGFloat {
         return 0

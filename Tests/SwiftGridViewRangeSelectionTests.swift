@@ -1,0 +1,451 @@
+//
+// SwiftGridViewRangeSelectionTests.swift
+// Copyright (c) 2016 - Present Nathan Lampi (http://nathanlampi.com/)
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+
+import Testing
+import UIKit
+
+@testable import SwiftGridView
+
+/// Range selection: the range type, how the layout draws a range and places its
+/// handles, and how taps, handle drags and pointer clicks change it. The
+/// geometry grid is 320 x 480, with rows of 40, 50 and 60 points in turn,
+/// columns of 80, 100 and 120, a 40 point grid header and 25 point section
+/// headers.
+@MainActor
+@Suite struct SwiftGridViewRangeSelectionTests {
+
+    @MainActor private struct Fixture {
+        let grid: SwiftGridView
+        let window: UIWindow
+        let dataSource: SGMockGeometryDataSource
+        let delegate: SGMockGeometryDelegate
+
+        var layout: SwiftGridLayout { grid.collectionView.collectionViewLayout as! SwiftGridLayout }
+        var columns: Int { dataSource.columns }
+
+        func itemPath(row: Int, column: Int, section: Int = 0) -> IndexPath {
+            IndexPath(item: row * columns + column, section: section)
+        }
+
+        func attributes(row: Int, column: Int, section: Int = 0) -> SwiftGridLayoutAttributes {
+            layout.layoutAttributesForItem(at: itemPath(row: row, column: column, section: section)) as! SwiftGridLayoutAttributes
+        }
+
+        /// The middle of a cell, in content coordinates.
+        func middle(row: Int, column: Int, section: Int = 0) -> CGPoint {
+            let frame = attributes(row: row, column: column, section: section).frame
+
+            return CGPoint(x: frame.midX, y: frame.midY)
+        }
+
+        /// A cell's top-left corner, in content coordinates.
+        func topLeft(row: Int, column: Int, section: Int = 0) -> CGPoint {
+            attributes(row: row, column: column, section: section).frame.origin
+        }
+
+        /// A cell's bottom-right corner, in content coordinates.
+        func bottomRight(row: Int, column: Int, section: Int = 0) -> CGPoint {
+            let frame = attributes(row: row, column: column, section: section).frame
+
+            return CGPoint(x: frame.maxX, y: frame.maxY)
+        }
+
+        /// The middle of a range handle, in content coordinates.
+        func handleCenter(_ handle: Int, section: Int = 0) -> CGPoint {
+            let frame = layout.layoutAttributesForRangeHandle(at: IndexPath(item: handle, section: section)).frame
+
+            return CGPoint(x: frame.midX, y: frame.midY)
+        }
+
+        /// A point in content coordinates, in the grid's coordinates.
+        func gridPoint(_ point: CGPoint) -> CGPoint {
+            grid.convert(point, from: grid.collectionView)
+        }
+
+        /// Drags from a point to another, both in content coordinates.
+        func drag(from start: CGPoint, to end: CGPoint, extending: Bool = false) {
+            grid.beginRangeDrag(at: start, touch: gridPoint(start), extending: extending)
+            grid.dragRange(touch: gridPoint(end))
+            grid.endRangeDrag()
+        }
+    }
+
+    private func makeGrid(rowCounts: [Int] = [12, 12], frozenColumns: Int = 0, frozenRows: Int = 0) -> Fixture {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+        let grid = SwiftGridView(frame: window.bounds)
+        let dataSource = SGMockGeometryDataSource()
+        let delegate = SGMockGeometryDelegate()
+        dataSource.rowCounts = rowCounts
+        dataSource.frozenColumns = frozenColumns
+        dataSource.frozenRowsPerSection = frozenRows
+        grid.dataSource = dataSource
+        grid.delegate = delegate
+        grid.selectionMode = .range
+
+        grid.register(SwiftGridTestCell.self, forCellWithReuseIdentifier: SwiftGridTestCell.reuseIdentifier())
+        for kind in [
+            SwiftGridElementKindHeader, SwiftGridElementKindGroupedHeader, SwiftGridElementKindFooter, SwiftGridElementKindSectionHeader,
+            SwiftGridElementKindSectionFooter,
+        ] {
+            grid.register(SwiftGridReusableView.self, forSupplementaryViewOfKind: kind, withReuseIdentifier: SwiftGridReusableView.reuseIdentifier())
+        }
+
+        window.addSubview(grid)
+        window.isHidden = false
+        grid.reloadData()
+        grid.layoutIfNeeded()
+
+        // Start at the top, below the window's safe area, as a grid on screen
+        // would: otherwise the pinned headers cover the first rows' corners.
+        grid.collectionView.contentOffset = CGPoint(x: 0, y: -grid.collectionView.adjustedContentInset.top)
+        grid.layoutIfNeeded()
+
+        return Fixture(grid: grid, window: window, dataSource: dataSource, delegate: delegate)
+    }
+
+    private func cell(row: Int, column: Int, section: Int = 0) -> IndexPath {
+        IndexPath(forSGRow: row, atColumn: column, inSection: section)
+    }
+
+    // MARK: The Range
+
+    /// A range puts its corners in order whichever way it was stretched.
+    @Test func aRangeOrdersItsCorners() {
+        let range = SwiftGridSelectionRange(anchor: cell(row: 5, column: 3, section: 1), end: cell(row: 2, column: 1, section: 1))
+
+        #expect(range.section == 1)
+        #expect(range.rows == 2...5)
+        #expect(range.columns == 1...3)
+        #expect(range.topLeft == cell(row: 2, column: 1, section: 1))
+        #expect(range.bottomRight == cell(row: 5, column: 3, section: 1))
+        #expect(range.count == 12)
+        #expect(range.indexPaths.count == 12)
+        #expect(range.indexPaths.first == range.topLeft)
+        #expect(range.indexPaths.last == range.bottomRight)
+        #expect(range.contains(cell(row: 4, column: 2, section: 1)))
+        #expect(!range.contains(cell(row: 4, column: 2, section: 0)))
+        #expect(!range.contains(cell(row: 6, column: 2, section: 1)))
+    }
+
+    // MARK: Drawing
+
+    /// Every cell in the range carries its share, the edges on the range's
+    /// border; no other cell carries any. The visible ones draw it.
+    @Test func cellsDrawTheirShareOfTheRange() {
+        let fixture = makeGrid()
+        fixture.grid.selectedRange = SwiftGridSelectionRange(anchor: cell(row: 2, column: 1), end: cell(row: 4, column: 2))
+        fixture.grid.layoutIfNeeded()
+
+        for row in 0..<8 {
+            for column in 0..<4 {
+                var expected: UIRectEdge? = nil
+
+                if (2...4).contains(row), (1...2).contains(column) {
+                    var edges: UIRectEdge = []
+                    if row == 2 { edges.insert(.top) }
+                    if row == 4 { edges.insert(.bottom) }
+                    if column == 1 { edges.insert(.left) }
+                    if column == 2 { edges.insert(.right) }
+                    expected = edges
+                }
+
+                #expect(fixture.attributes(row: row, column: column).selectedRangeEdges == expected, "row \(row), column \(column)")
+
+                if let visible = fixture.grid.collectionView.cellForItem(at: fixture.itemPath(row: row, column: column)) as? SwiftGridCell {
+                    #expect(visible.isInSelectedRange == (expected != nil), "row \(row), column \(column)")
+                    #expect(visible.accessibilityTraits.contains(.selected) == (expected != nil), "row \(row), column \(column)")
+                }
+            }
+        }
+
+        #expect(fixture.grid.collectionView.indexPathsForSelectedItems?.isEmpty ?? true)
+    }
+
+    /// Clearing the range clears every cell's share of it.
+    @Test func clearingTheRangeClearsTheCells() {
+        let fixture = makeGrid()
+        fixture.grid.selectedRange = SwiftGridSelectionRange(anchor: cell(row: 1, column: 0), end: cell(row: 2, column: 1))
+        fixture.grid.layoutIfNeeded()
+        fixture.grid.selectedRange = nil
+        fixture.grid.layoutIfNeeded()
+
+        let visible = fixture.grid.collectionView.visibleCells.compactMap { $0 as? SwiftGridCell }
+
+        #expect(!visible.isEmpty)
+        #expect(visible.allSatisfy { !$0.isInSelectedRange })
+    }
+
+    /// The handles sit centred on the range's top-left and bottom-right
+    /// corners, and hit testing looks through them to the cells.
+    @Test func handlesSitOnTheRangesCorners() {
+        let fixture = makeGrid()
+        fixture.grid.selectedRange = SwiftGridSelectionRange(anchor: cell(row: 4, column: 2), end: cell(row: 2, column: 1))
+
+        let topLeft = fixture.attributes(row: 2, column: 1).frame
+        let bottomRight = fixture.attributes(row: 4, column: 2).frame
+
+        #expect(fixture.handleCenter(0) == topLeft.origin)
+        #expect(fixture.handleCenter(1) == CGPoint(x: bottomRight.maxX, y: bottomRight.maxY))
+
+        let visible = fixture.layout.layoutAttributesForElements(in: fixture.grid.collectionView.bounds) ?? []
+        let handles = visible.filter { $0.representedElementKind == SwiftGridElementKindRangeHandle }
+
+        #expect(handles.map(\.indexPath.item).sorted() == [0, 1])
+        #expect(fixture.grid.indexPathForItem(at: fixture.handleCenter(1).applying(.init(translationX: -2, y: -2))) == cell(row: 4, column: 2))
+    }
+
+    /// A handle whose corner shows is drawn whole, over everything: over
+    /// frozen columns, frozen rows and the pinned grid header.
+    @Test func handlesGoOverEverything() {
+        let fixture = makeGrid(frozenColumns: 1, frozenRows: 2)
+        fixture.grid.selectedRange = SwiftGridSelectionRange(anchor: cell(row: 2, column: 1), end: cell(row: 4, column: 2))
+
+        let elements = fixture.layout.layoutAttributesForElements(in: fixture.grid.collectionView.bounds) ?? []
+        let handles = elements.filter { $0.representedElementKind == SwiftGridElementKindRangeHandle }
+        let others = elements.filter { $0.representedElementKind != SwiftGridElementKindRangeHandle }
+
+        #expect(handles.count == 2)
+        #expect(handles.allSatisfy { handle in others.allSatisfy { $0.zIndex < handle.zIndex } })
+    }
+
+    /// Once its corner scrolls under something pinned, a handle hides, and
+    /// can't be picked up; the other, still in view, stays.
+    @Test func aCoveredHandleHides() {
+        let fixture = makeGrid(frozenRows: 2)
+        fixture.grid.selectedRange = SwiftGridSelectionRange(anchor: cell(row: 5, column: 1), end: cell(row: 8, column: 2))
+
+        // Row 5's top goes 20 points under the top of the view: under the grid
+        // header, the section header and the frozen rows pinned there.
+        let rowTop = fixture.attributes(row: 5, column: 1).frame.minY
+        fixture.grid.collectionView.contentOffset.y = rowTop - 20 - fixture.grid.collectionView.adjustedContentInset.top
+        fixture.grid.layoutIfNeeded()
+
+        let topLeft = fixture.layout.layoutAttributesForRangeHandle(at: IndexPath(item: 0, section: 0))
+        let bottomRight = fixture.layout.layoutAttributesForRangeHandle(at: IndexPath(item: 1, section: 0))
+
+        #expect(topLeft.isHidden)
+        #expect(!bottomRight.isHidden)
+        #expect(fixture.grid.rangeHandle(at: CGPoint(x: topLeft.frame.midX, y: topLeft.frame.midY)) == nil)
+
+        let elements = fixture.layout.layoutAttributesForElements(in: fixture.grid.collectionView.bounds) ?? []
+
+        #expect(elements.filter { $0.representedElementKind == SwiftGridElementKindRangeHandle }.map(\.indexPath.item) == [1])
+    }
+
+    /// A handle on the grid's edge is pulled in just far enough to show whole.
+    @Test func handlesKeepInsideTheGrid() {
+        let fixture = makeGrid()
+        fixture.grid.selectedRange = SwiftGridSelectionRange(cell: cell(row: 2, column: 0))
+
+        let visible = fixture.layout.unobscuredVisibleRect
+        let cellFrame = fixture.attributes(row: 2, column: 0).frame
+
+        #expect(fixture.handleCenter(0) == CGPoint(x: visible.minX + SwiftGridLayout.rangeHandleInset, y: cellFrame.minY))
+        #expect(fixture.handleCenter(1) == CGPoint(x: cellFrame.maxX, y: cellFrame.maxY))
+    }
+
+    // MARK: Selecting
+
+    /// In range mode a tap selects a range of the tapped cell, not the cell.
+    @Test func aTapSelectsARangeOfOneCell() {
+        let fixture = makeGrid()
+        let grid = fixture.grid
+
+        let selects = grid.collectionView(grid.collectionView, shouldSelectItemAt: fixture.itemPath(row: 3, column: 2))
+
+        #expect(!selects)
+        #expect(grid.selectedRange == SwiftGridSelectionRange(cell: cell(row: 3, column: 2)))
+        #expect(fixture.delegate.rangeChanges == [SwiftGridSelectionRange(cell: cell(row: 3, column: 2))])
+        #expect(fixture.delegate.selectedCells == [cell(row: 3, column: 2)])
+    }
+
+    /// Dragging the bottom-right handle stretches the range from the top-left
+    /// corner, which stays put.
+    @Test func draggingAHandleStretchesTheRange() {
+        let fixture = makeGrid()
+        fixture.grid.selectedRange = SwiftGridSelectionRange(cell: cell(row: 2, column: 1))
+
+        fixture.drag(from: fixture.handleCenter(1), to: fixture.bottomRight(row: 5, column: 2))
+
+        #expect(fixture.grid.selectedRange == SwiftGridSelectionRange(anchor: cell(row: 2, column: 1), end: cell(row: 5, column: 2)))
+        #expect(fixture.grid.sgRangeDragSession == nil)
+    }
+
+    /// Pressing a handle changes nothing, though its centre is the corner of
+    /// four cells: the range follows the middle of the handle's own cell, so
+    /// it takes a cell's height of movement to stretch it a row.
+    @Test func aHandleFollowsItsOwnCell() {
+        let fixture = makeGrid()
+        let range = SwiftGridSelectionRange(anchor: cell(row: 2, column: 1), end: cell(row: 3, column: 1))
+        fixture.grid.selectedRange = range
+        let start = fixture.handleCenter(1)
+        let touch = fixture.gridPoint(start)
+
+        fixture.grid.beginRangeDrag(at: start, touch: touch)
+        fixture.grid.dragRange(touch: CGPoint(x: touch.x + 3, y: touch.y + 3))
+
+        #expect(fixture.grid.selectedRange == range)
+
+        // Row 4 is 50 points high: a little over half of it reaches its middle.
+        fixture.grid.dragRange(touch: CGPoint(x: touch.x, y: touch.y + 30))
+
+        #expect(fixture.grid.selectedRange == SwiftGridSelectionRange(anchor: cell(row: 2, column: 1), end: cell(row: 4, column: 1)))
+
+        fixture.grid.endRangeDrag()
+    }
+
+    /// Dragging the top-left handle moves that corner, past the other one if
+    /// need be, while the bottom-right corner stays put.
+    @Test func draggingTheTopLeftHandleKeepsTheOtherCorner() {
+        let fixture = makeGrid()
+        fixture.grid.selectedRange = SwiftGridSelectionRange(anchor: cell(row: 2, column: 1), end: cell(row: 4, column: 2))
+
+        fixture.drag(from: fixture.handleCenter(0), to: fixture.topLeft(row: 0, column: 0))
+
+        #expect(fixture.grid.selectedRange?.anchor == cell(row: 4, column: 2))
+        #expect(fixture.grid.selectedRange?.rows == 0...4)
+        #expect(fixture.grid.selectedRange?.columns == 0...2)
+
+        fixture.drag(from: fixture.handleCenter(0), to: fixture.topLeft(row: 6, column: 2))
+
+        #expect(fixture.grid.selectedRange == SwiftGridSelectionRange(anchor: cell(row: 4, column: 2), end: cell(row: 6, column: 2)))
+    }
+
+    /// A handle dragged into the next section stops at the last row of its
+    /// own, in the column under the touch.
+    @Test func aRangeStaysInItsSection() {
+        let fixture = makeGrid(rowCounts: [4, 4])
+        fixture.grid.selectedRange = SwiftGridSelectionRange(cell: cell(row: 1, column: 0))
+
+        fixture.drag(from: fixture.handleCenter(1), to: fixture.bottomRight(row: 2, column: 1, section: 1))
+
+        #expect(fixture.grid.selectedRange == SwiftGridSelectionRange(anchor: cell(row: 1, column: 0), end: cell(row: 3, column: 1)))
+    }
+
+    /// A pointer click selects the cell under it, a drag from there stretches
+    /// the range, and a shift-click stretches it from the same anchor.
+    @Test func pointerClicksSelectAndShiftClicksStretch() {
+        let fixture = makeGrid()
+
+        fixture.drag(from: fixture.middle(row: 1, column: 0), to: fixture.middle(row: 3, column: 1))
+
+        #expect(fixture.grid.selectedRange == SwiftGridSelectionRange(anchor: cell(row: 1, column: 0), end: cell(row: 3, column: 1)))
+        #expect(fixture.delegate.selectedCells == [cell(row: 1, column: 0)])
+
+        fixture.drag(from: fixture.middle(row: 5, column: 2), to: fixture.middle(row: 5, column: 2), extending: true)
+
+        #expect(fixture.grid.selectedRange == SwiftGridSelectionRange(anchor: cell(row: 1, column: 0), end: cell(row: 5, column: 2)))
+        #expect(fixture.delegate.selectedCells == [cell(row: 1, column: 0)])
+    }
+
+    /// Only a point near a handle picks it up, the nearer when both are in
+    /// reach.
+    @Test func onlyHandlesPickUpTheRange() {
+        let fixture = makeGrid()
+        fixture.grid.selectedRange = SwiftGridSelectionRange(anchor: cell(row: 2, column: 0), end: cell(row: 4, column: 1))
+
+        #expect(fixture.grid.rangeHandle(at: fixture.handleCenter(0)) == 0)
+        #expect(fixture.grid.rangeHandle(at: fixture.handleCenter(1).applying(.init(translationX: 10, y: 10))) == 1)
+        #expect(fixture.grid.rangeHandle(at: fixture.middle(row: 3, column: 1)) == nil)
+
+        fixture.grid.selectedRange = SwiftGridSelectionRange(cell: cell(row: 0, column: 0))
+        let topLeft = fixture.handleCenter(0)
+
+        #expect(fixture.grid.rangeHandle(at: topLeft.applying(.init(translationX: 1, y: 1))) == 0)
+    }
+
+    // MARK: Setting the Range
+
+    /// A range set from code is cut back to the grid's rows and columns, one
+    /// in a section with no rows clears the selection, and the delegate hears
+    /// each change once.
+    @Test func settingTheRangeFitsItToTheGrid() {
+        let fixture = makeGrid(rowCounts: [12, 0])
+
+        fixture.grid.selectedRange = SwiftGridSelectionRange(anchor: cell(row: 10, column: 6), end: cell(row: 40, column: 20))
+
+        #expect(fixture.grid.selectedRange == SwiftGridSelectionRange(anchor: cell(row: 10, column: 6), end: cell(row: 11, column: 7)))
+
+        fixture.grid.selectedRange = SwiftGridSelectionRange(anchor: cell(row: 10, column: 6), end: cell(row: 40, column: 20))
+        fixture.grid.selectedRange = SwiftGridSelectionRange(cell: cell(row: 0, column: 0, section: 1))
+
+        #expect(fixture.grid.selectedRange == nil)
+        #expect(fixture.delegate.rangeChanges.count == 2)
+    }
+
+    /// Switching to range mode deselects every cell and turns the range
+    /// gestures on; switching back clears the range and turns them off. A
+    /// range set in cells mode is ignored.
+    @Test func switchingModesSwitchesTheSelection() {
+        let fixture = makeGrid()
+        let grid = fixture.grid
+        grid.selectionMode = .cells
+
+        #expect(!grid.sgRangeHandleRecognizer.isEnabled)
+        #expect(!grid.sgRangePointerRecognizer.isEnabled)
+
+        grid.selectedRange = SwiftGridSelectionRange(cell: cell(row: 0, column: 0))
+
+        #expect(grid.selectedRange == nil)
+
+        grid.collectionView.selectItem(at: fixture.itemPath(row: 1, column: 1), animated: false, scrollPosition: [])
+        grid.selectionMode = .range
+
+        #expect(grid.collectionView.indexPathsForSelectedItems?.isEmpty ?? true)
+        #expect(grid.sgRangeHandleRecognizer.isEnabled)
+        #expect(grid.sgRangePointerRecognizer.isEnabled)
+
+        grid.selectedRange = SwiftGridSelectionRange(cell: cell(row: 1, column: 1))
+        grid.selectionMode = .cells
+
+        #expect(grid.selectedRange == nil)
+        #expect(fixture.delegate.rangeChanges == [SwiftGridSelectionRange(cell: cell(row: 1, column: 1)), nil])
+    }
+
+    /// A reload keeps the range within the rows that are left.
+    @Test func reloadingKeepsTheRangeWithinTheRows() {
+        let fixture = makeGrid()
+        fixture.grid.selectedRange = SwiftGridSelectionRange(anchor: cell(row: 2, column: 1), end: cell(row: 10, column: 3))
+
+        fixture.dataSource.rowCounts = [5, 5]
+        fixture.grid.reloadData()
+
+        #expect(fixture.grid.selectedRange == SwiftGridSelectionRange(anchor: cell(row: 2, column: 1), end: cell(row: 4, column: 3)))
+        #expect(fixture.delegate.rangeChanges.last == fixture.grid.selectedRange)
+    }
+
+    // MARK: Auto-Scrolling
+
+    /// Auto-scroll runs toward an edge only in the zone along it, faster
+    /// deeper in.
+    @Test func autoScrollSpeedsUpTowardTheEdges() {
+        let speed = { SwiftGridView.autoScrollSpeed(at: $0, from: 100, to: 500) }
+
+        #expect(speed(300) == 0)
+        #expect(speed(160) == 0)
+        #expect(speed(130) == -0.5)
+        #expect(speed(90) == -1)
+        #expect(speed(470) == 0.5)
+        #expect(speed(520) == 1)
+        #expect(SwiftGridView.autoScrollSpeed(at: 5, from: 10, to: 10) == 0)
+    }
+}

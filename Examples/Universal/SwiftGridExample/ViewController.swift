@@ -47,6 +47,7 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
     private var axisControl: UISegmentedControl!
     private var pinningControl: UISegmentedControl!
     private var holdControl: UISegmentedControl!
+    private var selectControl: UISegmentedControl!
 
     /// The rows of each section in the order shown, by their original number,
     /// once a row has been moved; a section absent here is in order.
@@ -178,8 +179,24 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
         holdCaption.font = UIFont.preferredFont(forTextStyle: .caption1)
         holdCaption.textColor = UIColor.secondaryLabel
 
+        // How a tap selects: cells one by one, or a range stretched by its
+        // handles.
+        self.selectControl = UISegmentedControl(items: ["Cells", "Range"])
+        self.selectControl.translatesAutoresizingMaskIntoConstraints = false
+        self.selectControl.selectedSegmentIndex = 0
+        self.selectControl.backgroundColor = UIColor.systemBackground
+        self.selectControl.addTarget(self, action: #selector(didChangeSelect(_:)), for: .valueChanged)
+
+        let selectCaption = UILabel()
+        selectCaption.translatesAutoresizingMaskIntoConstraints = false
+        selectCaption.text = "Select"
+        selectCaption.textAlignment = .center
+        selectCaption.font = UIFont.preferredFont(forTextStyle: .caption1)
+        selectCaption.textColor = UIColor.secondaryLabel
+
         let axisStack = UIStackView(arrangedSubviews: [
-            axisCaption, self.axisControl, pinningCaption, self.pinningControl, holdCaption, self.holdControl,
+            axisCaption, self.axisControl, pinningCaption, self.pinningControl, holdCaption, self.holdControl, selectCaption,
+            self.selectControl,
         ])
         axisStack.translatesAutoresizingMaskIntoConstraints = false
         axisStack.axis = .vertical
@@ -222,6 +239,10 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
 
     @objc private func didChangeHold(_ sender: UISegmentedControl) {
         self.dataGridView.isReorderingRows = sender.selectedSegmentIndex == 1
+    }
+
+    @objc private func didChangeSelect(_ sender: UISegmentedControl) {
+        self.dataGridView.selectionMode = sender.selectedSegmentIndex == 1 ? .range : .cells
     }
 
     @objc private func didChangeZoomAxis(_ sender: UISegmentedControl) {
@@ -658,6 +679,18 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
     func dataGridView(_ dataGridView: SwiftGridView, didSelectCellAtIndexPath indexPath: IndexPath) {
 
         NSLog("Selected indexPath: (\(indexPath.sgSection), \(indexPath.sgColumn), \(indexPath.sgRow))")
+    }
+
+    // Range selection, with "Range" picked under Select: tap a cell, then drag
+    // the handles at its corners.
+    func dataGridView(_ dataGridView: SwiftGridView, didChangeSelectedRange range: SwiftGridSelectionRange?) {
+        guard let range else {
+            NSLog("Cleared the selected range")
+
+            return
+        }
+
+        NSLog("Selected range: section \(range.section), rows \(range.rows), columns \(range.columns), \(range.count) cells")
     }
 
     func dataGridView(_ dataGridView: SwiftGridView, didDeselectCellAtIndexPath indexPath: IndexPath) {

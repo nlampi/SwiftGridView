@@ -175,6 +175,19 @@ final class SGMockGeometryDelegate: SwiftGridViewDelegate {
         self.rowMoveEvents.append("end \(self.describe(sourceIndexPath)) \(self.describe(destinationIndexPath))")
     }
 
+    /// Every range the delegate heard of, in order.
+    private(set) var rangeChanges: [SwiftGridSelectionRange?] = []
+    /// Every cell the delegate heard was selected, in order.
+    private(set) var selectedCells: [IndexPath] = []
+
+    func dataGridView(_ dataGridView: SwiftGridView, didChangeSelectedRange range: SwiftGridSelectionRange?) {
+        self.rangeChanges.append(range)
+    }
+
+    func dataGridView(_ dataGridView: SwiftGridView, didSelectCellAtIndexPath indexPath: IndexPath) {
+        self.selectedCells.append(indexPath)
+    }
+
     /// When true, every context menu request gets `menuConfiguration`.
     var offersContextMenus = false
     let menuConfiguration = UIContextMenuConfiguration(identifier: "menu" as NSString, previewProvider: nil, actionProvider: nil)
