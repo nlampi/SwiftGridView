@@ -558,7 +558,18 @@ import UIKit
 
         _ = grid.contextMenuInteraction(fixture.interaction, configurationForMenuAtLocation: fixture.middle(row: 3, column: 2))
 
-        #expect(grid.contextMenuRangePreviewRect() == grid.rectForSelectedRange())
+        let lifted = grid.rectForSelectedRange()
+
+        #expect(lifted != nil)
+        #expect(grid.contextMenuRangePreviewRect() == lifted)
+
+        // A menu action clearing the range runs before the menu goes: the
+        // preview still settles where it was lifted.
+        grid.selectedRange = nil
+
+        #expect(grid.contextMenuRangePreviewRect() == lifted)
+
+        grid.selectedRange = SwiftGridSelectionRange(anchor: cell(row: 2, column: 1), end: cell(row: 4, column: 2))
 
         let outside = grid.contextMenuInteraction(fixture.interaction, configurationForMenuAtLocation: fixture.middle(row: 6, column: 2))
 
@@ -567,6 +578,7 @@ import UIKit
 
         // A range of just the cell the menu is for.
         grid.selectedRange = SwiftGridSelectionRange(cell: cell(row: 6, column: 2))
+        _ = grid.contextMenuInteraction(fixture.interaction, configurationForMenuAtLocation: fixture.middle(row: 6, column: 2))
 
         #expect(grid.contextMenuRangePreviewRect() == nil)
     }

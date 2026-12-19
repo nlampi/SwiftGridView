@@ -116,6 +116,10 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
     /// What the current context menu is for, in collection view terms, so its
     /// preview can lift that view.
     fileprivate var sgContextMenuTarget: (category: UICollectionView.ElementCategory, kind: String?, indexPath: IndexPath)?
+    /// Where the selected range showed when the menu opened, if the menu is for
+    /// it. Kept for the menu's life: an action such as clearing the range runs
+    /// before the menu goes, and the preview must land where it was lifted.
+    fileprivate var sgContextMenuRangeRect: CGRect?
     /// Lifts a row while `isReorderingRows` is on. Other ways to start a move,
     /// such as a drag handle, can feed the same row move session.
     fileprivate(set) lazy var sgRowMoveRecognizer: UILongPressGestureRecognizer = {
@@ -1381,6 +1385,7 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
         -> UIContextMenuConfiguration?
     {
         sgContextMenuTarget = nil
+        sgContextMenuRangeRect = nil
 
         // While rows can be moved, a touch and hold moves them instead.
         guard !isReorderingRows, let delegate, dataSource != nil, let attributes = sgCollectionViewLayout.topmostAttributes(at: location) else {
@@ -1407,6 +1412,10 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
 
         if configuration != nil {
             sgContextMenuTarget = (attributes.representedElementCategory, attributes.representedElementKind, attributes.indexPath)
+
+            if attributes.representedElementCategory == .cell, let range = sgCollectionViewLayout.selectedRange, range.count > 1, range.contains(indexPath) {
+                sgContextMenuRangeRect = rectForSelectedRange()
+            }
         }
 
         return configuration
@@ -1495,18 +1504,14 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
         return UITargetedPreview(view: view)
     }
 
-    /// What shows of the selected range, in content coordinates, when the
-    /// menu is for a cell in it and more than that cell shows; otherwise nil,
-    /// and the cell lifts on its own.
+    /// What showed of the selected range, in content coordinates, when the
+    /// menu opened for a cell in a range of several cells; otherwise nil, and
+    /// the cell lifts on its own. It doesn't follow later changes to the range,
+    /// so a menu action that clears it still lets the preview settle where it
+    /// was lifted.
     func contextMenuRangePreviewRect() -> CGRect? {
-        guard let target = sgContextMenuTarget, target.category == .cell, let range = sgCollectionViewLayout.selectedRange,
-            range.count > 1, range.contains(convertCVIndexPathToSGIndexPath(target.indexPath)), let rect = rectForSelectedRange()
-        else {
 
-            return nil
-        }
-
-        return rect
+        return sgContextMenuTarget == nil ? nil : sgContextMenuRangeRect
     }
 
     // MARK: - Moving Rows
