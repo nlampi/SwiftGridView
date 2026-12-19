@@ -309,7 +309,9 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
             }
 
             // Cells read as one element each in range mode, and not otherwise.
-            UIAccessibility.post(notification: .layoutChanged, argument: nil)
+            if window != nil {
+                UIAccessibility.post(notification: .layoutChanged, argument: nil)
+            }
         }
     }
 
@@ -1889,10 +1891,10 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
 
         var name: String {
             switch self {
-            case .up: "Extend Selection Up"
-            case .down: "Extend Selection Down"
-            case .left: "Extend Selection Left"
-            case .right: "Extend Selection Right"
+            case .up: SwiftGridView.localized("ExtendSelectionUp", "Extend Selection Up")
+            case .down: SwiftGridView.localized("ExtendSelectionDown", "Extend Selection Down")
+            case .left: SwiftGridView.localized("ExtendSelectionLeft", "Extend Selection Left")
+            case .right: SwiftGridView.localized("ExtendSelectionRight", "Extend Selection Right")
             }
         }
     }
@@ -1950,24 +1952,46 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
 
         let cell = collectionView.cellForItem(at: reverseIndexPathConversion(stepped.end))
         UIAccessibility.post(notification: .layoutChanged, argument: cell)
-        UIAccessibility.post(
-            notification: .announcement,
-            argument: NSAttributedString(string: Self.accessibilityDescription(of: stepped), attributes: [.accessibilitySpeechQueueAnnouncement: true]))
+        announceSelectedRange(stepped)
 
         return true
+    }
+
+    /// What VoiceOver hears, from the app's `SwiftGridView` strings table if
+    /// it has one, or else in English. Keys are prefixed `SwiftGridView.`.
+    nonisolated static func localized(_ key: String, _ english: String) -> String {
+
+        return Bundle.main.localizedString(forKey: "SwiftGridView." + key, value: english, table: "SwiftGridView")
+    }
+
+    /// A count in words, as `"%d rows"` in the strings table: a `.stringsdict`
+    /// entry there gives each language its plural forms. Without one, English
+    /// picks between its two.
+    nonisolated static func localizedCount(_ key: String, _ count: Int, one: String, other: String) -> String {
+
+        return String.localizedStringWithFormat(localized(key, count == 1 ? one : other), count)
     }
 
     /// How VoiceOver describes a range: its size in rows and columns.
     static func accessibilityDescription(of range: SwiftGridSelectionRange) -> String {
         guard range.count > 1 else {
 
-            return "1 cell selected"
+            return localized("OneCellSelected", "1 cell selected")
         }
 
-        let rows = range.rows.count == 1 ? "1 row" : "\(range.rows.count) rows"
-        let columns = range.columns.count == 1 ? "1 column" : "\(range.columns.count) columns"
+        let rows = localizedCount("Rows", range.rows.count, one: "%d row", other: "%d rows")
+        let columns = localizedCount("Columns", range.columns.count, one: "%d column", other: "%d columns")
+        let cells = localizedCount("Cells", range.count, one: "%d cell", other: "%d cells")
 
-        return "\(rows) by \(columns) selected, \(range.count) cells"
+        return String(format: localized("RangeSelected", "%1$@ by %2$@ selected, %3$@"), rows, columns, cells)
+    }
+
+    /// Says the range's size to VoiceOver once it has said what it was already
+    /// saying.
+    fileprivate func announceSelectedRange(_ range: SwiftGridSelectionRange) {
+        UIAccessibility.post(
+            notification: .announcement,
+            argument: NSAttributedString(string: Self.accessibilityDescription(of: range), attributes: [.accessibilitySpeechQueueAnnouncement: true]))
     }
 
     /// Scrolls just enough for a cell to show whole beside the frozen rows and
@@ -2822,6 +2846,9 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
             changeSelectedRange(to: range)
             delegate?.dataGridView(self, didSelectCellAtIndexPath: convertedPath)
             delegate?.dataGridView(self, didFinishSelectingRange: range)
+            // A tap in a larger range shrinks it to the one cell: say so, as an
+            // action stretching it would.
+            announceSelectedRange(range)
 
             return false
         }

@@ -319,13 +319,15 @@ public protocol SwiftGridViewDelegate: AnyObject {
     func dataGridView(_ dataGridView: SwiftGridView, didChangeSelectedRange range: SwiftGridSelectionRange?)
 
     /**
-     Called once the user has finished selecting a range: when they tap a cell, let go of a handle, or end a pointer
-     click or drag. ``dataGridView(_:didChangeSelectedRange:)`` has already reported each step on the way. Not called
+     Called once the user has finished selecting a range: when they tap a cell, let go of a handle, end a pointer
+     click or drag, or stretch the range a cell with a VoiceOver action. ``dataGridView(_:didChangeSelectedRange:)`` has already reported each step on the way. Not called
      when the app sets the range, or when a reload or a mode change cuts a drag short.
 
      A good moment to offer actions on the range: anchor an edit menu or popover on
      ``SwiftGridView/rectForSelectedRange()``. ``SwiftGridView/isSelectingRange`` is false again by now, so it is
-     also the moment to apply any reload held off while the user was dragging.
+     also the moment to apply any reload held off while the user was dragging. With VoiceOver, it is called after
+     each action that stretches the range, and a menu shown then would take VoiceOver's focus each time: skip it while
+     `UIAccessibility.isVoiceOverRunning`. VoiceOver users reach a cell's context menu from its actions.
 
      - Parameter dataGridView: The swift grid view instance.
      - Parameter range: The range the user selected.

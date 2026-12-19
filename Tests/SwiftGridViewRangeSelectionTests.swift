@@ -752,6 +752,9 @@ import UIKit
 
         #expect(grid.selectedRange == SwiftGridSelectionRange(anchor: cell(row: 2, column: 1), end: cell(row: 3, column: 1)))
         #expect(SwiftGridView.accessibilityDescription(of: grid.selectedRange!) == "2 rows by 1 column selected, 2 cells")
+        #expect(
+            SwiftGridView.accessibilityDescription(of: SwiftGridSelectionRange(anchor: cell(row: 0, column: 0), end: cell(row: 0, column: 2)))
+                == "1 row by 3 columns selected, 3 cells")
 
         // Past the grid's edge nothing happens.
         grid.selectedRange = SwiftGridSelectionRange(cell: cell(row: 0, column: 0))

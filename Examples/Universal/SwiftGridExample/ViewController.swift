@@ -705,7 +705,10 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
     // Once the user lets go of a range of several cells, offer to copy it in an
     // edit menu over the range, as spreadsheets do.
     func dataGridView(_ dataGridView: SwiftGridView, didFinishSelectingRange range: SwiftGridSelectionRange) {
-        guard #available(iOS 16.0, *), range.count > 1, let editMenu = self.rangeEditMenu as? UIEditMenuInteraction,
+        // VoiceOver users stretch a range a cell at a time, each step a finished
+        // selection: a menu after every one would take their focus.
+        guard #available(iOS 16.0, *), !UIAccessibility.isVoiceOverRunning, range.count > 1,
+            let editMenu = self.rangeEditMenu as? UIEditMenuInteraction,
             let rect = dataGridView.rectForSelectedRange()
         else {
 
