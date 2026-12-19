@@ -139,6 +139,27 @@ final class SGMockGeometryDelegate: SwiftGridViewDelegate {
     var sectionHeaderHeight: CGFloat = 25
     var sectionFooterHeight: CGFloat = 20
 
+    /// When true, every context menu request gets `menuConfiguration`.
+    var offersContextMenus = false
+    let menuConfiguration = UIContextMenuConfiguration(identifier: "menu" as NSString, previewProvider: nil, actionProvider: nil)
+    /// Context menu requests, in order: the element kind (`"cell"` for a cell),
+    /// its index path and the point.
+    private(set) var contextMenuRequests: [(kind: String, indexPath: IndexPath, point: CGPoint)] = []
+
+    func dataGridView(_ dataGridView: SwiftGridView, contextMenuConfigurationForCellAt indexPath: IndexPath, point: CGPoint) -> UIContextMenuConfiguration? {
+        self.contextMenuRequests.append(("cell", indexPath, point))
+
+        return self.offersContextMenus ? self.menuConfiguration : nil
+    }
+
+    func dataGridView(
+        _ dataGridView: SwiftGridView, contextMenuConfigurationForSupplementaryViewOfKind kind: String, at indexPath: IndexPath, point: CGPoint
+    ) -> UIContextMenuConfiguration? {
+        self.contextMenuRequests.append((kind, indexPath, point))
+
+        return self.offersContextMenus ? self.menuConfiguration : nil
+    }
+
     /// Widths repeated across the columns: 80, 100, 120, 80, 100, ... by default.
     var columnWidthPattern: [CGFloat] = [80, 100, 120]
 

@@ -195,6 +195,53 @@ public protocol SwiftGridViewDelegate: AnyObject {
      */
     func dataGridView(_ dataGridView: SwiftGridView, didDeselectCellAtIndexPath indexPath: IndexPath)
 
+    // MARK: - Context Menus
+
+    /**
+     Asks for the context menu to show when the user touches and holds a cell,
+     or right-clicks it with a pointer.
+
+     The menu leaves the selection as it is. Its preview lifts the cell. The
+     configuration is used as is, so its identifier, preview provider and
+     actions are yours to set.
+
+     A `UILongPressGestureRecognizer` of your own on the grid takes the touch
+     first and stops the menu from showing: offer its action in the menu
+     instead, or remove it.
+
+     Defaults to `nil`: no menu.
+
+     - Parameter dataGridView: The swift grid view instance.
+     - Parameter indexPath: Swift Grid index path of the cell.
+     - Parameter point: Where the touch is, in the grid's content coordinates,
+       as `indexPathForItem(at:)` takes them.
+     - Returns: The menu to show, or `nil` for none.
+     */
+    func dataGridView(_ dataGridView: SwiftGridView, contextMenuConfigurationForCellAt indexPath: IndexPath, point: CGPoint) -> UIContextMenuConfiguration?
+
+    /**
+     Asks for the context menu to show when the user touches and holds a
+     header or footer, or right-clicks it with a pointer.
+
+     Covers every kind: grid headers and footers, grouped headers, and section
+     headers and footers, full width ones included. Sticky ones are found
+     where they are pinned. The preview lifts the view.
+
+     Defaults to `nil`: no menu.
+
+     - Parameter dataGridView: The swift grid view instance.
+     - Parameter kind: The element kind, one of the `SwiftGridElementKind...`
+       constants.
+     - Parameter indexPath: The index path the data source was given for the
+       view, as `indexPathForSupplementaryView(at:)` reports it; for a grouped
+       header its column is the grouping index.
+     - Parameter point: Where the touch is, in the grid's content coordinates.
+     - Returns: The menu to show, or `nil` for none.
+     */
+    func dataGridView(
+        _ dataGridView: SwiftGridView, contextMenuConfigurationForSupplementaryViewOfKind kind: String, at indexPath: IndexPath, point: CGPoint
+    ) -> UIContextMenuConfiguration?
+
     // MARK: - Zoom
 
     /**
@@ -266,6 +313,20 @@ extension SwiftGridViewDelegate {
     public func dataGridView(_ dataGridView: SwiftGridView, didSelectCellAtIndexPath indexPath: IndexPath) {}
 
     public func dataGridView(_ dataGridView: SwiftGridView, didDeselectCellAtIndexPath indexPath: IndexPath) {}
+
+    public func dataGridView(_ dataGridView: SwiftGridView, contextMenuConfigurationForCellAt indexPath: IndexPath, point: CGPoint)
+        -> UIContextMenuConfiguration?
+    {
+
+        return nil
+    }
+
+    public func dataGridView(
+        _ dataGridView: SwiftGridView, contextMenuConfigurationForSupplementaryViewOfKind kind: String, at indexPath: IndexPath, point: CGPoint
+    ) -> UIContextMenuConfiguration? {
+
+        return nil
+    }
 
     public func dataGridViewWillBeginZooming(_ dataGridView: SwiftGridView) {}
 
