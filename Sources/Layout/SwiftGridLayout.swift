@@ -251,6 +251,31 @@ class SwiftGridLayout: UICollectionViewLayout {
         }
     }
 
+    /// The selected range, drawn by the cells it covers, with a handle at its
+    /// top-left and bottom-right corners.
+    var selectedRange: SwiftGridSelectionRange? {
+        didSet {
+            guard selectedRange != oldValue else {
+
+                return
+            }
+
+            self.invalidateLayout()
+        }
+    }
+
+    /// How the selected range and its handles are drawn.
+    var selectedRangeStyle = SwiftGridSelectionStyle() {
+        didSet {
+            guard selectedRangeStyle != oldValue, selectedRange != nil else {
+
+                return
+            }
+
+            self.invalidateLayout()
+        }
+    }
+
     // MARK: - Public Methods
 
     /**
@@ -415,6 +440,17 @@ class SwiftGridLayout: UICollectionViewLayout {
 
             self.appendItemAttributes(inSection: sectionIndex, rows: rows, in: rect, isPastRect: isPastRect, to: &attributesArray)
 
+            // Add the selected range's handles, those whose corner shows
+            if !self.isFindingRangeHandles, let selectedRange, selectedRange.section == sectionIndex {
+                for handle in 0..<2 {
+                    let layoutAttributes = self.layoutAttributesForRangeHandle(at: IndexPath(item: handle, section: sectionIndex))
+
+                    if !layoutAttributes.isHidden, rect.intersects(layoutAttributes.frame) {
+                        attributesArray.append(layoutAttributes)
+                    }
+                }
+            }
+
             // Add section footers
             // Skip section footers when height is 0
             if (self.supplementaryViewSize(
@@ -491,7 +527,7 @@ class SwiftGridLayout: UICollectionViewLayout {
     }
 
     override func layoutAttributesForItem(at indexPath: IndexPath) -> UICollectionViewLayoutAttributes? {
-        let attributes: UICollectionViewLayoutAttributes = UICollectionViewLayoutAttributes(forCellWith: indexPath)
+        let attributes = SwiftGridLayoutAttributes(forCellWith: indexPath)
 
         let currentColumn: Int = indexPath.item % self.numberOfColumns()
         let rowNumber: Int = indexPath.item / self.numberOfColumns()
@@ -501,16 +537,18 @@ class SwiftGridLayout: UICollectionViewLayout {
 
         attributes.frame = CGRect(x: xOffset, y: yOffset, width: self.zoomModifiedWidth(cellSize.width), height: cellSize.height)
 
-        // Frozen columns sit in their own band, frozen rows over the rest of
-        // their column; other cells stay below every band, frozen rows over
-        // the rows that scroll under them.
-        if currentColumn < self.frozenColumnsCount {
-            let frozenRow = rowNumber < self.frozenRowCounts[indexPath.section]
-            attributes.zIndex = Self.zIndex(in: .frozenColumnCells, column: 2 * currentColumn + (frozenRow ? 0 : 1))
-        } else if rowNumber < self.frozenRowCounts[indexPath.section] {
-            attributes.zIndex = indexPath.section + 1
-        } else {
-            attributes.zIndex = indexPath.section
+        attributes.zIndex = self.cellZIndex(row: rowNumber, column: currentColumn, inSection: indexPath.section)
+
+        if let selectedRange, selectedRange.section == indexPath.section, selectedRange.rows.contains(rowNumber),
+            selectedRange.columns.contains(currentColumn)
+        {
+            var edges: UIRectEdge = []
+            if rowNumber == selectedRange.rows.lowerBound { edges.insert(.top) }
+            if rowNumber == selectedRange.rows.upperBound { edges.insert(.bottom) }
+            if currentColumn == selectedRange.columns.lowerBound { edges.insert(.left) }
+            if currentColumn == selectedRange.columns.upperBound { edges.insert(.right) }
+            attributes.selectedRangeEdges = edges
+            attributes.selectedRangeStyle = selectedRangeStyle
         }
 
         // A row being moved leaves a gap where it is headed; a snapshot of it
@@ -540,6 +578,9 @@ class SwiftGridLayout: UICollectionViewLayout {
             break
         case SwiftGridElementKindFooter:
             attributes = self.layoutAttributesForFooterAtIndexPath(indexPath)
+            break
+        case SwiftGridElementKindRangeHandle:
+            attributes = self.layoutAttributesForRangeHandle(at: indexPath)
             break
         default:
             attributes = UICollectionViewLayoutAttributes(forSupplementaryViewOfKind: elementKind, with: indexPath)
@@ -1104,7 +1145,142 @@ class SwiftGridLayout: UICollectionViewLayout {
         return offsets[row + 1] - offsets[row]
     }
 
+    // MARK: - Range Handles
+
+    /// The width of the frozen columns, pinned at the left of the visible area.
+    var frozenColumnsWidth: CGFloat {
+        let offsets = self.columnOffsets
+
+        return offsets[min(self.frozenColumnsCount, offsets.count - 1)]
+    }
+
+    /**
+     The cell in a section drawn nearest a point: the cell drawn there if it is
+     in the section, otherwise the one whose row and column are nearest it, so a
+     point beyond the section's rows lands on its first or last row.
+
+     - Parameter point: A point in the collection view's content coordinates.
+     - Returns: The cell's collection view index path, or nil if the section
+       has no cells.
+     */
+    func cellIndexPath(nearest point: CGPoint, inSection section: Int) -> IndexPath? {
+        let rowCount = self.numberOfRowsInSection(section)
+        let columnCount = self.numberOfColumns()
+
+        guard rowCount > 0, columnCount > 0 else {
+
+            return nil
+        }
+
+        if let attributes = self.topmostAttributes(at: point), attributes.representedElementCategory == .cell,
+            attributes.indexPath.section == section
+        {
+
+            return attributes.indexPath
+        }
+
+        // The last row starting above the point, in the order rows are drawn.
+        let offsets = self.displayedRowOffsets(inSection: section)
+        let y = point.y - self.rowsTop(inSection: section)
+        let position = min(max((offsets.lastIndex { $0 <= y } ?? 0), 0), rowCount - 1)
+        let row = self.row(displayedAt: position, inSection: section)
+
+        // The first column drawn under the point, frozen ones over the rest,
+        // or else the nearest.
+        var column = 0
+        var distance = CGFloat.greatestFiniteMagnitude
+
+        for candidate in 0..<columnCount {
+            let frame = self.layoutAttributesForItem(at: IndexPath(item: row * columnCount + candidate, section: section))?.frame ?? .zero
+            let candidateDistance = point.x < frame.minX ? frame.minX - point.x : max(point.x - frame.maxX, 0)
+
+            if candidateDistance == 0 {
+                column = candidate
+
+                break
+            } else if candidateDistance < distance {
+                column = candidate
+                distance = candidateDistance
+            }
+        }
+
+        return IndexPath(item: row * columnCount + column, section: section)
+    }
+
+    /// The side of a range handle's square, centred on its corner: room for
+    /// its dot and shadow.
+    var rangeHandleSize: CGFloat {
+
+        return max(24, self.selectedRangeStyle.handleDiameter + 12)
+    }
+
+    /// How far a handle's centre keeps inside the visible area, so the whole
+    /// of its dot shows at the grid's edges.
+    var rangeHandleInset: CGFloat {
+
+        return self.selectedRangeStyle.handleDiameter / 2 + 2
+    }
+
+    /// Set while a handle checks what is drawn over its corner, which must not
+    /// look for handles in turn.
+    fileprivate var isFindingRangeHandles = false
+
+    /// The handle at the range's top-left corner (item 0) or bottom-right
+    /// corner (item 1). It shows, whole and above everything, while its corner
+    /// cell's corner is in view; once something pinned covers that corner, or
+    /// it scrolls away, the handle hides. At the edges of the visible area it
+    /// is pulled in just far enough to show whole.
+    func layoutAttributesForRangeHandle(at indexPath: IndexPath) -> UICollectionViewLayoutAttributes {
+        let attributes = SwiftGridLayoutAttributes(forSupplementaryViewOfKind: SwiftGridElementKindRangeHandle, with: indexPath)
+
+        guard let selectedRange, selectedRange.section == indexPath.section else {
+            attributes.isHidden = true
+
+            return attributes
+        }
+
+        let corner = indexPath.item == 0 ? selectedRange.topLeft : selectedRange.bottomRight
+        let columnCount = self.numberOfColumns()
+        let itemPath = IndexPath(item: corner.sgRow * columnCount + corner.sgColumn, section: corner.sgSection)
+        let cellFrame = self.layoutAttributesForItem(at: itemPath)?.frame ?? .zero
+        var center = indexPath.item == 0 ? cellFrame.origin : CGPoint(x: cellFrame.maxX, y: cellFrame.maxY)
+        let size = self.rangeHandleSize
+
+        // The corner shows if the cell is what is drawn just inside it.
+        let inward = indexPath.item == 0 ? CGPoint(x: center.x + 1, y: center.y + 1) : CGPoint(x: center.x - 1, y: center.y - 1)
+        let visibleRect = self.unobscuredVisibleRect
+        self.isFindingRangeHandles = true
+        let topmost = self.topmostAttributes(at: inward)
+        self.isFindingRangeHandles = false
+        let cornerShows = visibleRect.contains(inward) && topmost?.representedElementCategory == .cell && topmost?.indexPath == itemPath
+
+        let inset = self.rangeHandleInset
+        center.x = min(max(center.x, visibleRect.minX + inset), max(visibleRect.maxX - inset, visibleRect.minX + inset))
+        center.y = min(max(center.y, visibleRect.minY + inset), max(visibleRect.maxY - inset, visibleRect.minY + inset))
+
+        attributes.frame = CGRect(x: center.x - size / 2, y: center.y - size / 2, width: size, height: size)
+        attributes.zIndex = Self.zIndex(in: .rangeHandles, column: 0)
+        attributes.isHidden = !cornerShows
+        attributes.selectedRangeStyle = selectedRangeStyle
+
+        return attributes
+    }
+
     // MARK: - Layering
+
+    /// A cell's `zIndex`. Frozen columns sit in their own band, frozen rows
+    /// over the rest of their column; other cells stay below every band, frozen
+    /// rows over the rows that scroll under them.
+    func cellZIndex(row: Int, column: Int, inSection section: Int) -> Int {
+        let frozenRow = row < self.frozenRowCounts[section]
+
+        if column < self.frozenColumnsCount {
+
+            return Self.zIndex(in: .frozenColumnCells, column: 2 * column + (frozenRow ? 0 : 1))
+        }
+
+        return section + (frozenRow ? 1 : 0)
+    }
 
     /// Bands of `zIndex`, top first. Whatever pins on top draws over what
     /// scrolls under it whichever columns the two are in: a pushed-up section
@@ -1112,9 +1288,9 @@ class SwiftGridLayout: UICollectionViewLayout {
     /// reports column 0, stays in its own band. Within a band, lower columns
     /// draw over higher ones, so frozen columns cover what scrolls under them.
     /// Cells outside frozen columns sit below every band, at their section's
-    /// index.
+    /// index. The selected range's handles go over everything.
     enum Layer: Int {
-        case gridHeadersAndFooters, sectionHeaders, sectionFooters, frozenColumnCells
+        case rangeHandles, gridHeadersAndFooters, sectionHeaders, sectionFooters, frozenColumnCells
     }
 
     /// Room for this many columns in a band.
@@ -1139,7 +1315,7 @@ class SwiftGridLayout: UICollectionViewLayout {
         let probe = CGRect(x: point.x, y: point.y, width: 1, height: 1)
 
         return (self.layoutAttributesForElements(in: probe) ?? [])
-            .filter { $0.frame.contains(point) }
+            .filter { $0.frame.contains(point) && $0.representedElementKind != SwiftGridElementKindRangeHandle }
             .max { $0.zIndex < $1.zIndex }
     }
 

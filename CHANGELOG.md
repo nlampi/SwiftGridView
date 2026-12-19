@@ -2,6 +2,15 @@
 All notable changes to this project will be documented in this file.
 
 --- 
+## [Unreleased]
+Range selection ([#22](https://github.com/nlampi/SwiftGridView/issues/22)).
+
+### Added
+- `selectionMode`, `.cells` by default. In `.range` mode a tap selects a cell and shows a handle at its top-left and bottom-right corners; dragging a handle stretches the selection into a rectangular range of cells within the section, scrolling near the grid's edges ([#22](https://github.com/nlampi/SwiftGridView/issues/22)). With a pointer on iPad, a click and drag selects a range and a shift-click stretches it. The range, a `SwiftGridSelectionRange` of an anchor and an end cell, is the selection: `selectedRange` reports it and can set it, and the delegate method `dataGridView(_:didChangeSelectedRange:)` hears every change. Each cell in the range draws its share above its content in the grid's tint, a border on the range's outer edges, so the range is clipped correctly by frozen rows and columns and pinned headers and footers; a `SwiftGridCell` subclass that overrides `apply(_:)` must call `super` for it to show. `isInSelectedRange` tells a cell it is in the range, and VoiceOver reads such cells as selected. A range's corners carry their section, ready for ranges across sections later. Moving a row with `isReorderingRows` clears a range over any of the rows it shifts.
+- `selectedRangeStyle`, a `SwiftGridSelectionStyle`, sets the range's fill color, border color and width, and the handles' color, ring color and size. Colors left nil follow the grid's `tintColor`, as by default.
+- The delegate method `dataGridView(_:didFinishSelectingRange:)`, called once the user has finished selecting a range: on a tap, or on letting go of a handle or a pointer drag. Not called when the app sets the range. `rectForSelectedRange()` gives where the range shows, to anchor an edit menu or popover on it then. `isSelectingRange` is true while the user holds a handle or drags with a pointer, so an app with live data can hold off a `reloadData()`, which would cut the drag short, until they let go.
+- A context menu on a cell in a selected range of several cells lifts the whole visible range in its preview, rather than the one cell.
+
 ## [1.4.0](https://github.com/nlampi/SwiftGridView/releases/tag/1.4.0) (2026-12-19)
 Context menus for cells, headers and footers, rows the user can drag to a new place ([#68](https://github.com/nlampi/SwiftGridView/issues/68)), headers and footers that span every column, and a fix for section headers drawing over the grid header. Backwards compatible, with one exception: a `switch` over `SwiftGridSpan` with no `default` needs a case for `.allColumns`. Every new delegate and data source method has a default, and both new behaviours are off until asked for: context menus appear only for configurations the delegate returns, and rows move only with `isReorderingRows` on.
 

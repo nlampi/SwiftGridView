@@ -305,6 +305,32 @@ public protocol SwiftGridViewDelegate: AnyObject {
      - Parameter destinationIndexPath: Swift Grid index path of the row after the move, with column 0.
      */
     func dataGridView(_ dataGridView: SwiftGridView, didEndMovingRowAt sourceIndexPath: IndexPath, to destinationIndexPath: IndexPath)
+
+    // MARK: Selecting a Range
+
+    /**
+     Called whenever the selected range changes in ``SwiftGridSelectionMode/range`` mode: as the user taps a cell or
+     drags a handle, when the app sets ``SwiftGridView/selectedRange``, and when a reload shrinks or clears it. Not
+     called when the range is set to the one already selected.
+
+     - Parameter dataGridView: The swift grid view instance.
+     - Parameter range: The range now selected, or nil if none is.
+     */
+    func dataGridView(_ dataGridView: SwiftGridView, didChangeSelectedRange range: SwiftGridSelectionRange?)
+
+    /**
+     Called once the user has finished selecting a range: when they tap a cell, let go of a handle, or end a pointer
+     click or drag. ``dataGridView(_:didChangeSelectedRange:)`` has already reported each step on the way. Not called
+     when the app sets the range, or when a reload or a mode change cuts a drag short.
+
+     A good moment to offer actions on the range: anchor an edit menu or popover on
+     ``SwiftGridView/rectForSelectedRange()``. ``SwiftGridView/isSelectingRange`` is false again by now, so it is
+     also the moment to apply any reload held off while the user was dragging.
+
+     - Parameter dataGridView: The swift grid view instance.
+     - Parameter range: The range the user selected.
+     */
+    func dataGridView(_ dataGridView: SwiftGridView, didFinishSelectingRange range: SwiftGridSelectionRange)
 }
 
 // MARK: - Default Implementations
@@ -322,6 +348,10 @@ extension SwiftGridViewDelegate {
 
     public func dataGridView(_ dataGridView: SwiftGridView, didEndMovingRowAt sourceIndexPath: IndexPath, to destinationIndexPath: IndexPath) {
     }
+
+    public func dataGridView(_ dataGridView: SwiftGridView, didChangeSelectedRange range: SwiftGridSelectionRange?) {}
+
+    public func dataGridView(_ dataGridView: SwiftGridView, didFinishSelectingRange range: SwiftGridSelectionRange) {}
 
     public func heightForGridHeaderInDataGridView(_ dataGridView: SwiftGridView) -> CGFloat {
         return 0

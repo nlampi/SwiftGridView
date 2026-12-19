@@ -14,6 +14,7 @@ These files are documentation only: nothing in the build reads them, and they ar
 | [0004](0004-docc-documentation.md) | DocC documentation, built and deployed from CI |
 | [0005](0005-swiftui-wrapper-in-core.md) | SwiftUI wrapper shipped in the core target |
 | [0006](0006-swift-format-sidecar-pin.md) | swift-format pinned in a side-car Tools package |
+| [0007](0007-range-selection.md) | Range selection: a selection mode, drawn by the cells |
 
 ## Adding a record
 

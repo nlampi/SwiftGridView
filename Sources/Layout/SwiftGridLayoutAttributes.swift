@@ -25,7 +25,8 @@ import UIKit
 /// from its edges, for a full width header or footer that reaches under a side
 /// inset (edge to edge on a phone in landscape). Views inside a collection
 /// view see no safe area of their own, since the collection view takes the
-/// inset into its content inset, so the layout passes it along here.
+/// inset into its content inset, so the layout passes it along here. For a
+/// cell, they also give its share of the selected range.
 final class SwiftGridLayoutAttributes: UICollectionViewLayoutAttributes {
 
     /// Left and right insets for the view's content view. Zero except for a
@@ -34,16 +35,28 @@ final class SwiftGridLayoutAttributes: UICollectionViewLayoutAttributes {
     /// layout attributes object, it is only set before the object is handed on.
     nonisolated(unsafe) var contentInsets: UIEdgeInsets = .zero
 
+    /// For a cell in the selected range, the edges that lie on the range's
+    /// border; nil for any other cell or view.
+    nonisolated(unsafe) var selectedRangeEdges: UIRectEdge?
+
+    /// How the selected range and its handles are drawn, for a cell in the
+    /// range or a handle.
+    nonisolated(unsafe) var selectedRangeStyle: SwiftGridSelectionStyle?
+
     override func copy(with zone: NSZone? = nil) -> Any {
         let copy = super.copy(with: zone)
 
         (copy as? SwiftGridLayoutAttributes)?.contentInsets = self.contentInsets
+        (copy as? SwiftGridLayoutAttributes)?.selectedRangeEdges = self.selectedRangeEdges
+        (copy as? SwiftGridLayoutAttributes)?.selectedRangeStyle = self.selectedRangeStyle
 
         return copy
     }
 
     override func isEqual(_ object: Any?) -> Bool {
-        guard let other = object as? SwiftGridLayoutAttributes, other.contentInsets == self.contentInsets else {
+        guard let other = object as? SwiftGridLayoutAttributes, other.contentInsets == self.contentInsets,
+            other.selectedRangeEdges == self.selectedRangeEdges, other.selectedRangeStyle == self.selectedRangeStyle
+        else {
 
             return false
         }
