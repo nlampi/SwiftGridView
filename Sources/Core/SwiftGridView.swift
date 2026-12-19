@@ -304,6 +304,19 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
         }
     }
 
+    /// Whether the user is in the middle of stretching the range: holding a
+    /// handle, or dragging with a pointer. False again once they let go, when
+    /// ``SwiftGridViewDelegate/dataGridView(_:didFinishSelectingRange:)`` is
+    /// called.
+    ///
+    /// A `reloadData()` cuts such a drag short, keeping the range as it is, so
+    /// an app whose data changes on its own can hold off reloading while this
+    /// is true and catch up when the user lets go.
+    open var isSelectingRange: Bool {
+
+        return sgRangeDragSession != nil
+    }
+
     /// How the selected range and its handles are drawn: their colors, the
     /// border's width and the handles' size. By default they follow the grid's
     /// `tintColor`.

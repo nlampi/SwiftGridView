@@ -95,6 +95,7 @@ Once the user lets go, ``SwiftGridViewDelegate/dataGridView(_:didFinishSelecting
 - ``SwiftGridView/SwiftGridView/selectedRange``
 - ``SwiftGridViewDelegate/dataGridView(_:didChangeSelectedRange:)``
 - ``SwiftGridViewDelegate/dataGridView(_:didFinishSelectingRange:)``
+- ``SwiftGridView/SwiftGridView/isSelectingRange``
 - ``SwiftGridView/SwiftGridView/rectForSelectedRange()``
 - ``SwiftGridView/SwiftGridView/selectedRangeStyle``
 - ``SwiftGridSelectionStyle``

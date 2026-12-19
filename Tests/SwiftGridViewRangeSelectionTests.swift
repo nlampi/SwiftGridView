@@ -486,6 +486,39 @@ import UIKit
         #expect(fixture.delegate.finishedRanges.count == 2)
     }
 
+    /// The grid says the user is selecting from the moment they pick up a
+    /// handle until they let go, before the delegate hears they finished, and
+    /// not after a reload cuts the drag short.
+    @Test func isSelectingRangeSpansTheDrag() {
+        let fixture = makeGrid()
+        let grid = fixture.grid
+        grid.selectedRange = SwiftGridSelectionRange(cell: cell(row: 2, column: 1))
+
+        #expect(!grid.isSelectingRange)
+
+        let start = fixture.handleCenter(1)
+        grid.beginRangeDrag(at: start, touch: fixture.gridPoint(start))
+
+        // Picked up, but not yet moved to another cell.
+        #expect(grid.isSelectingRange)
+        #expect(fixture.delegate.rangeChanges.count == 1)
+
+        grid.dragRange(touch: fixture.gridPoint(fixture.bottomRight(row: 4, column: 2)))
+        grid.endRangeDrag(finished: true)
+
+        #expect(!grid.isSelectingRange)
+        #expect(fixture.delegate.finishedRanges.count == 1)
+
+        grid.beginRangeDrag(at: fixture.handleCenter(1), touch: fixture.gridPoint(fixture.handleCenter(1)))
+
+        #expect(grid.isSelectingRange)
+
+        grid.reloadData()
+
+        #expect(!grid.isSelectingRange)
+        #expect(fixture.delegate.finishedRanges.count == 1)
+    }
+
     /// The range's rect covers its corner cells where they are drawn, cut to
     /// what the pinned grid header leaves in view; with no range, or none of
     /// it in view, there is none.

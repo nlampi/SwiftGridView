@@ -324,7 +324,8 @@ public protocol SwiftGridViewDelegate: AnyObject {
      when the app sets the range, or when a reload or a mode change cuts a drag short.
 
      A good moment to offer actions on the range: anchor an edit menu or popover on
-     ``SwiftGridView/rectForSelectedRange()``.
+     ``SwiftGridView/rectForSelectedRange()``. ``SwiftGridView/isSelectingRange`` is false again by now, so it is
+     also the moment to apply any reload held off while the user was dragging.
 
      - Parameter dataGridView: The swift grid view instance.
      - Parameter range: The range the user selected.
