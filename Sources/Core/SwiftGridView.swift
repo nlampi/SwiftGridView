@@ -38,7 +38,9 @@ public let SwiftGridElementKindSectionFooter: String = "UICollectionElementKindS
 /**
  `SwiftGridView` is the primary view class, utilizing a UICollectionView and a custom layout handler.
  */
-open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDelegate, SwiftGridLayoutDelegate, SwiftGridReusableViewDelegate {
+open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDelegate, SwiftGridLayoutDelegate, SwiftGridReusableViewDelegate,
+    UIContextMenuInteractionDelegate
+{
 
     // MARK: - Init
 
@@ -63,6 +65,9 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
         collectionView.delegate = self
         collectionView.backgroundColor = backgroundColor
         collectionView.allowsMultipleSelection = true
+        // One interaction for cells, headers and footers, which the collection
+        // view's own context menus don't reach.
+        collectionView.addInteraction(UIContextMenuInteraction(delegate: self))
 
         // Zooms and invalidations rebuild the size in the layout, which reports
         // each rebuild. reloadData() reports its own once the reload is done.
@@ -98,6 +103,10 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
     fileprivate var sgZoomScaleLastAppliedByPinch: CGFloat = 1.0
 
     fileprivate var _sgSectionCount: Int = 0
+
+    /// What the current context menu is for, in collection view terms, so its
+    /// preview can lift that view.
+    fileprivate var sgContextMenuTarget: (category: UICollectionView.ElementCategory, kind: String?, indexPath: IndexPath)?
     fileprivate var sgSectionCount: Int {
         get {
             if (_sgSectionCount == 0) {
@@ -1177,6 +1186,107 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
     fileprivate func numberOfRowsInSection(_ section: Int) -> Int {
 
         return dataSource!.dataGridView(self, numberOfRowsInSection: section)
+    }
+
+    // MARK: - UIContextMenuInteractionDelegate Methods
+
+    /// Finds the cell, header or footer at the location, in content
+    /// coordinates, and asks the delegate for its menu.
+    public func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint)
+        -> UIContextMenuConfiguration?
+    {
+        sgContextMenuTarget = nil
+
+        guard let delegate, dataSource != nil, let attributes = sgCollectionViewLayout.topmostAttributes(at: location) else {
+
+            return nil
+        }
+
+        let indexPath = convertCVIndexPathToSGIndexPath(attributes.indexPath)
+        let configuration: UIContextMenuConfiguration?
+
+        switch attributes.representedElementCategory {
+        case .cell:
+            configuration = delegate.dataGridView(self, contextMenuConfigurationForCellAt: indexPath, point: location)
+        case .supplementaryView:
+            guard let kind = attributes.representedElementKind else {
+
+                return nil
+            }
+
+            configuration = delegate.dataGridView(self, contextMenuConfigurationForSupplementaryViewOfKind: kind, at: indexPath, point: location)
+        default:
+            configuration = nil
+        }
+
+        if configuration != nil {
+            sgContextMenuTarget = (attributes.representedElementCategory, attributes.representedElementKind, attributes.indexPath)
+        }
+
+        return configuration
+    }
+
+    @available(iOS 16.0, *)
+    public func contextMenuInteraction(
+        _ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration, highlightPreviewForItemWithIdentifier identifier: any NSCopying
+    ) -> UITargetedPreview? {
+
+        return contextMenuTargetPreview()
+    }
+
+    @available(iOS 16.0, *)
+    public func contextMenuInteraction(
+        _ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration, dismissalPreviewForItemWithIdentifier identifier: any NSCopying
+    ) -> UITargetedPreview? {
+
+        return contextMenuTargetPreview()
+    }
+
+    /// iOS 15; iOS 16 and later ask with the item identifier instead.
+    public func contextMenuInteraction(
+        _ interaction: UIContextMenuInteraction, previewForHighlightingMenuWithConfiguration configuration: UIContextMenuConfiguration
+    )
+        -> UITargetedPreview?
+    {
+
+        return contextMenuTargetPreview()
+    }
+
+    /// iOS 15; iOS 16 and later ask with the item identifier instead.
+    public func contextMenuInteraction(
+        _ interaction: UIContextMenuInteraction, previewForDismissingMenuWithConfiguration configuration: UIContextMenuConfiguration
+    )
+        -> UITargetedPreview?
+    {
+
+        return contextMenuTargetPreview()
+    }
+
+    /// The cell or view the menu is for, lifted on its own. Nil, for the
+    /// system's default, if it has gone from the screen.
+    fileprivate func contextMenuTargetPreview() -> UITargetedPreview? {
+        guard let target = sgContextMenuTarget else {
+
+            return nil
+        }
+
+        let view: UIView?
+
+        switch target.category {
+        case .cell:
+            view = collectionView.cellForItem(at: target.indexPath)
+        case .supplementaryView:
+            view = target.kind.flatMap { collectionView.supplementaryView(forElementKind: $0, at: target.indexPath) }
+        default:
+            view = nil
+        }
+
+        guard let view, view.window != nil else {
+
+            return nil
+        }
+
+        return UITargetedPreview(view: view)
     }
 
     // MARK: - SwiftGridReusableViewDelegate Methods

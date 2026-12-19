@@ -65,6 +65,13 @@ Points and rects are in the grid's content coordinates, the space ``SwiftGridVie
 - ``SwiftGridView/SwiftGridView/rectForCell(at:)``
 - ``SwiftGridView/SwiftGridView/rectForRow(at:)``
 
+### Context Menus
+
+Touch and hold, or right-click with a pointer, a cell, header or footer to show a menu for it. Return a `UIContextMenuConfiguration` from the delegate; the default, `nil`, shows none. The menu leaves the selection as it is, and its preview lifts just the view under the touch.
+
+- ``SwiftGridViewDelegate/dataGridView(_:contextMenuConfigurationForCellAt:point:)``
+- ``SwiftGridViewDelegate/dataGridView(_:contextMenuConfigurationForSupplementaryViewOfKind:at:point:)``
+
 ### Cells and Reusable Views
 
 - ``SwiftGridCell``

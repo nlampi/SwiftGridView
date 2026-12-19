@@ -76,10 +76,6 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
         // Snap to quarter steps. Comment out for a continuous zoom.
         self.dataGridView.zoomStops = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
 
-        // Long press to identify whatever is under the finger and flash its row.
-        let longPress = UILongPressGestureRecognizer(target: self, action: #selector(didLongPressGrid(_:)))
-        self.dataGridView.addGestureRecognizer(longPress)
-
         // Register Basic Cell types
         self.dataGridView.register(BasicTextCell.self, forCellWithReuseIdentifier: BasicTextCell.reuseIdentifier())
         self.dataGridView.register(UINib(nibName: "BasicNibCell", bundle: nil), forCellWithReuseIdentifier: BasicNibCell.reuseIdentifier())
@@ -245,28 +241,7 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
         // Dispose of any resources that can be recreated.
     }
 
-    // MARK: - Gesture Recognizers
-
-    /// Looks up what is under a long press, wherever the grid is scrolled.
-    /// `location(for:)` gives the point in the grid's content coordinates, the
-    /// space every hit-testing and geometry method uses.
-    @objc func didLongPressGrid(_ recognizer: UILongPressGestureRecognizer) {
-        guard recognizer.state == .began else {
-            return
-        }
-
-        let point = self.dataGridView.location(for: recognizer)
-
-        if let indexPath = self.dataGridView.indexPathForItem(at: point) {
-            NSLog("Long pressed cell: (\(indexPath.sgSection), \(indexPath.sgColumn), \(indexPath.sgRow))")
-
-            if let rowRect = self.dataGridView.rectForRow(at: indexPath) {
-                self.flash(rowRect)
-            }
-        } else if let element = self.dataGridView.indexPathForSupplementaryView(at: point) {
-            NSLog("Long pressed \(element.kind): (\(element.indexPath.sgSection), \(element.indexPath.sgColumn))")
-        }
-    }
+    // MARK: - Row Highlight
 
     /// Briefly tints a rect given in the grid's content coordinates.
     private func flash(_ rect: CGRect) {
@@ -678,6 +653,61 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
     func dataGridView(_ dataGridView: SwiftGridView, heightOfFooterInSection section: Int) -> CGFloat {
 
         return 75.0
+    }
+
+    // MARK: - SwiftGridViewDelegate Context Menus
+
+    // Touch and hold, or right-click, a cell or a column header. The menu
+    // leaves the selection as it is.
+
+    func dataGridView(_ dataGridView: SwiftGridView, contextMenuConfigurationForCellAt indexPath: IndexPath, point: CGPoint)
+        -> UIContextMenuConfiguration?
+    {
+        let text = "(\(indexPath.sgSection), \(indexPath.sgColumn), \(indexPath.sgRow))"
+
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
+            UIMenu(
+                title: text,
+                children: [
+                    UIAction(title: "Copy", image: UIImage(systemName: "doc.on.doc")) { _ in
+                        UIPasteboard.general.string = text
+                    },
+                    UIAction(title: "Select Row", image: UIImage(systemName: "checkmark.circle")) { _ in
+                        dataGridView.selectRowAtIndexPath(indexPath, animated: true)
+                    },
+                    // rectForRow(at:) gives the row's frame wherever the grid is scrolled.
+                    UIAction(title: "Highlight Row", image: UIImage(systemName: "highlighter")) { [weak self] _ in
+                        if let rowRect = dataGridView.rectForRow(at: indexPath) {
+                            self?.flash(rowRect)
+                        }
+                    },
+                ])
+        }
+    }
+
+    func dataGridView(
+        _ dataGridView: SwiftGridView, contextMenuConfigurationForSupplementaryViewOfKind kind: String, at indexPath: IndexPath, point: CGPoint
+    ) -> UIContextMenuConfiguration? {
+        guard kind == SwiftGridElementKindHeader else {
+
+            return nil
+        }
+
+        let column = indexPath.sgColumn
+
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
+            UIMenu(
+                title: "Column \(column)",
+                children: [
+                    UIAction(title: "Centre Column", image: UIImage(systemName: "arrow.left.and.right")) { _ in
+                        let firstCell = IndexPath(forSGRow: 0, atColumn: column, inSection: 0)
+                        let offsetY = dataGridView.collectionView.contentOffset.y
+                        dataGridView.scrollToCellAtIndexPath(firstCell, atScrollPosition: .centeredHorizontally, animated: false)
+                        // Keep the vertical position: only the column moves.
+                        dataGridView.setContentOffset(CGPoint(x: dataGridView.collectionView.contentOffset.x, y: offsetY), animated: false)
+                    }
+                ])
+        }
     }
 
     // MARK: - SwiftGridViewDelegate Zoom
