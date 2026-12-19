@@ -176,10 +176,62 @@ import UIKit
         #expect(footer.frame == CGRect(x: 200, y: bottom - fixture.delegate.gridFooterHeight, width: 320, height: fixture.delegate.gridFooterHeight))
     }
 
+    // MARK: All columns
+
+    /// An all columns view covers every column and scrolls sideways with them.
+    @Test(arguments: [0, 200, 460] as [CGFloat])
+    func allColumnsSectionHeaderCoversEveryColumn(scrollX: CGFloat) throws {
+        let fixture = makeGrid(sectionHeaders: [0: .allColumns])
+        fixture.scroll(to: CGPoint(x: scrollX, y: 0))
+
+        let headers = fixture.attributes(ofKind: SwiftGridElementKindSectionHeader)
+        let header = try #require(headers.first)
+
+        #expect(headers.count == 1)
+        #expect(header.indexPath.item == 0)
+        #expect(header.frame == CGRect(x: 0, y: fixture.delegate.gridHeaderHeight, width: 780, height: fixture.delegate.sectionHeaderHeight))
+        #expect((header as? SwiftGridLayoutAttributes)?.contentInsets == .zero)
+    }
+
+    @Test func allColumnsSectionHeaderStillPins() {
+        let fixture = makeGrid(sectionHeaders: [0: .allColumns])
+        fixture.scroll(to: CGPoint(x: 100, y: 500))
+
+        #expect(fixture.frame(ofKind: SwiftGridElementKindSectionHeader).origin == CGPoint(x: 0, y: 500 + fixture.delegate.gridHeaderHeight))
+    }
+
+    @Test func allColumnsMatchesTheColumnsWhenNarrowAndZoomed() {
+        #expect(makeGrid(sectionHeaders: [0: .allColumns], columnWidths: [20]).frame(ofKind: SwiftGridElementKindSectionHeader).width == 160)
+
+        let fixture = makeGrid(sectionHeaders: [0: .allColumns])
+        fixture.grid.zoomScale = 2
+        fixture.scroll(to: CGPoint(x: 1000, y: 0))
+
+        #expect(fixture.frame(ofKind: SwiftGridElementKindSectionHeader).minX == 0)
+        #expect(fixture.frame(ofKind: SwiftGridElementKindSectionHeader).width == 1560)
+    }
+
+    @Test(arguments: [true, false])
+    func allColumnsFootersCoverEveryColumn(sticky: Bool) {
+        let perColumn = makeGrid().frame(ofKind: SwiftGridElementKindSectionFooter)
+        let fixture = makeGrid(sectionFooters: [0: .allColumns], gridFooter: .allColumns)
+        fixture.grid.stickyGridFooter = sticky
+
+        let contentHeight = fixture.layout.collectionViewContentSize.height
+        fixture.scroll(to: CGPoint(x: 200, y: sticky ? 500 : contentHeight - 480))
+        let bottom: CGFloat = sticky ? 500 + 480 : contentHeight
+
+        #expect(fixture.frame(ofKind: SwiftGridElementKindSectionFooter) == CGRect(x: 0, y: perColumn.minY, width: 780, height: perColumn.height))
+        #expect(
+            fixture.frame(ofKind: SwiftGridElementKindFooter)
+                == CGRect(x: 0, y: bottom - fixture.delegate.gridFooterHeight, width: 780, height: fixture.delegate.gridFooterHeight))
+    }
+
     // MARK: Views, hit testing and selection
 
-    @Test func dataSourceIsAskedForColumnZeroOnly() {
-        let fixture = makeGrid(sectionHeaders: [0: .fullWidth], sectionFooters: [0: .fullWidth], gridFooter: .fullWidth)
+    @Test(arguments: [SwiftGridSpan.fullWidth, .allColumns])
+    func dataSourceIsAskedForColumnZeroOnly(span: SwiftGridSpan) {
+        let fixture = makeGrid(sectionHeaders: [0: span], sectionFooters: [0: span], gridFooter: span)
         let footerY = fixture.frame(ofKind: SwiftGridElementKindSectionFooter).minY
 
         for offset in [CGPoint(x: 0, y: 0), CGPoint(x: 300, y: 600), CGPoint(x: 460, y: footerY - 200)] {
@@ -193,8 +245,9 @@ import UIKit
         #expect(requested[SwiftGridElementKindFooter]?[0] == [0])
     }
 
-    @Test func hitTestingFindsAFullWidthHeaderOverFrozenColumns() {
-        let fixture = makeGrid(sectionHeaders: [0: .fullWidth], frozenColumns: 2)
+    @Test(arguments: [SwiftGridSpan.fullWidth, .allColumns])
+    func hitTestingFindsASpannedHeaderOverFrozenColumns(span: SwiftGridSpan) {
+        let fixture = makeGrid(sectionHeaders: [0: span], frozenColumns: 2)
         fixture.scroll(to: CGPoint(x: 200, y: 500))
 
         let y: CGFloat = 500 + fixture.delegate.gridHeaderHeight + 10
@@ -210,8 +263,9 @@ import UIKit
 
     /// Every rect query must return exactly the views a brute-force check
     /// finds, a spanned row being a single view at column 0.
-    @Test func rectQueriesMatchBruteForce() {
-        let fixture = makeGrid(sectionHeaders: [1: .fullWidth], sectionFooters: [0: .fullWidth], gridFooter: .fullWidth, frozenColumns: 2)
+    @Test(arguments: [SwiftGridSpan.fullWidth, .allColumns])
+    func rectQueriesMatchBruteForce(span: SwiftGridSpan) {
+        let fixture = makeGrid(sectionHeaders: [1: span], sectionFooters: [0: span], gridFooter: span, frozenColumns: 2)
         let layout = fixture.layout
         let contentSize = layout.collectionViewContentSize
         let spanned: [String: Set<Int>] = [
@@ -250,9 +304,9 @@ import UIKit
         }
     }
 
-    @Test(arguments: [SwiftGridElementKindSectionHeader, SwiftGridElementKindSectionFooter])
-    func rowSelectionOfAFullWidthRowSelectsOneView(kind: String) {
-        let span: [Int: SwiftGridSpan] = [0: .fullWidth]
+    @Test(arguments: [SwiftGridElementKindSectionHeader, SwiftGridElementKindSectionFooter], [SwiftGridSpan.fullWidth, .allColumns])
+    func rowSelectionOfASpannedRowSelectsOneView(kind: String, span: SwiftGridSpan) {
+        let span: [Int: SwiftGridSpan] = [0: span]
         let fixture =
             kind == SwiftGridElementKindSectionHeader ? makeGrid(sectionHeaders: span, rowSelection: true) : makeGrid(sectionFooters: span, rowSelection: true)
         let grid = fixture.grid

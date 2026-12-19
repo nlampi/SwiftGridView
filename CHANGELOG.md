@@ -3,9 +3,10 @@ All notable changes to this project will be documented in this file.
 
 --- 
 ## [Unreleased]
-Context menus for cells, headers and footers.
+Context menus for cells, headers and footers, and headers and footers that span every column.
 
 ### Added
+- `SwiftGridSpan.allColumns`: a single header or footer across every column, as wide as the grid's content, that scrolls sideways with the rows, where `.fullWidth` stays put across the visible width. Like `.fullWidth`, the data source is asked for it, and reports it, at column 0; it still pins vertically when sticky, and it scrolls under a side inset as the cells do, so its `contentInsets` are zero. A `switch` over `SwiftGridSpan` with no `default` needs a case for it.
 - The delegate methods `dataGridView(_:contextMenuConfigurationForCellAt:point:)` and `dataGridView(_:contextMenuConfigurationForSupplementaryViewOfKind:at:point:)`, both defaulting to `nil`. Return a `UIContextMenuConfiguration` to show a menu when the user touches and holds, or right-clicks, a cell or any header or footer, sticky and full width ones included. The menu leaves the selection as it is, which the double tap and `UIMenuController` workaround from [#41](https://github.com/nlampi/SwiftGridView/issues/41) could not, and its preview lifts just that cell or view. The point comes in the grid's content coordinates, as for `indexPathForItem(at:)`. A long press gesture recognizer of your own on the grid takes the touch first.
 
 ### Fixed
