@@ -826,8 +826,9 @@ class SwiftGridLayout: UICollectionViewLayout {
             offset += sectionHeaderHeight
         }
 
-        // Add in current section row heights
-        offset += self.rowHeightSumToRow(rowNumber, atIndexPath: indexPath)
+        // Add in current section row heights, up to where the row is drawn: a
+        // row moving in the section shifts the rows it passes.
+        offset += self.displayedRowTop(rowNumber, inSection: indexPath.section)
 
         // Frozen Rows
         if self.frozenRowCounts[indexPath.section] > 0 {
@@ -854,7 +855,7 @@ class SwiftGridLayout: UICollectionViewLayout {
         // The rest sit at `scrollPosition` in the height left between what is
         // pinned above and the footer. A row taller than that keeps the
         // alignment and runs past the other edge, as in UICollectionView.
-        let rowY = sectionOffsets[indexPath.section] + sectionHeaderHeight + self.rowHeightSumToRow(rowNumber, atIndexPath: indexPath)
+        let rowY = sectionOffsets[indexPath.section] + sectionHeaderHeight + self.displayedRowTop(rowNumber, inSection: indexPath.section)
         let pinnedAbove = rowY - offset
         let slack = self.unobscuredVisibleRect.height - pinnedAbove - pinnedBelow - self.rowHeight(forRow: rowNumber, at: indexPath)
 
@@ -892,7 +893,7 @@ class SwiftGridLayout: UICollectionViewLayout {
     func verticalOffsetAtIndexPath(_ indexPath: IndexPath) -> CGFloat {
         let rowNumber: Int = indexPath.item / self.numberOfColumns()
         let sectionHeaderHeight = self.supplementaryHeight(ofKind: SwiftGridElementKindSectionHeader, at: indexPath)
-        let rowOffset = self.displayedRowOffsets(inSection: indexPath.section)[self.displayedRow(rowNumber, inSection: indexPath.section)]
+        let rowOffset = self.displayedRowTop(rowNumber, inSection: indexPath.section)
         var offset: CGFloat = self.sectionOffsets[indexPath.section] + sectionHeaderHeight + rowOffset
 
         // Frozen Rows
@@ -1074,6 +1075,14 @@ class SwiftGridLayout: UICollectionViewLayout {
         _displayedRowOffsets = offsets
 
         return offsets
+    }
+
+    /// The top of a row where it is drawn, from the top of its section's first
+    /// row. Its natural place unless a row is moving in the section.
+    func displayedRowTop(_ row: Int, inSection section: Int) -> CGFloat {
+        let offsets = self.displayedRowOffsets(inSection: section)
+
+        return offsets[min(max(self.displayedRow(row, inSection: section), 0), offsets.count - 1)]
     }
 
     /// The number of frozen rows a section shows: those pinned at its top.

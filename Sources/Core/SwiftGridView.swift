@@ -1555,14 +1555,16 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
     fileprivate func finishRowMove(inSection section: Int, from source: Int, to destination: Int) {
         let layout = sgCollectionViewLayout!
 
-        // A reload may already have dropped the move.
+        let sourcePath = rowIndexPath(source, inSection: section)
+        let destinationPath = rowIndexPath(destination, inSection: section)
+
+        // A reload while the row was landing dropped the move: the row stays
+        // where it started, and the delegate still hears that the move ended.
         guard layout.rowMove?.section == section, layout.rowMove?.row == source else {
+            delegate?.dataGridView(self, didEndMovingRowAt: sourcePath, to: sourcePath)
 
             return
         }
-
-        let sourcePath = rowIndexPath(source, inSection: section)
-        let destinationPath = rowIndexPath(destination, inSection: section)
 
         guard source != destination else {
             layout.rowMove = nil

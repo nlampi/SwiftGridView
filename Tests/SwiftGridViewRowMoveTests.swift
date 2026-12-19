@@ -187,6 +187,21 @@ import UIKit
         }
     }
 
+    /// Scrolling to a row the move has shifted puts it where it is drawn: at
+    /// the top, under the grid header and its sticky section header.
+    @Test(arguments: [(2, 30, 20), (30, 2, 10)] as [(Int, Int, Int)])
+    func scrollingToAShiftedRowFindsIt(row: Int, destination: Int, target: Int) {
+        let fixture = makeGrid(rowCounts: [40, 12])
+        fixture.layout.rowMove = SwiftGridLayout.RowMove(section: 0, row: row, destination: destination)
+
+        fixture.grid.scrollToCellAtIndexPath(IndexPath(forSGRow: target, atColumn: 1, inSection: 0), atScrollPosition: .top, animated: false)
+        fixture.grid.layoutIfNeeded()
+
+        let visibleTop = fixture.grid.collectionView.contentOffset.y + fixture.grid.collectionView.adjustedContentInset.top
+
+        #expect(fixture.frame(ofRow: target).minY - visibleTop == fixture.delegate.gridHeaderHeight + fixture.delegate.sectionHeaderHeight)
+    }
+
     // MARK: Moving
 
     /// Dragging a row past the middles of three others moves it three places:
@@ -337,6 +352,30 @@ import UIKit
 
         #expect(fixture.grid.sgRowMoveRecognizer.isEnabled == false)
         #expect(fixture.grid.contextMenuInteraction(interaction, configurationForMenuAtLocation: fixture.middle(ofRow: 2)) != nil)
+    }
+
+    /// Reloading while a dropped row is still landing drops the move too, and
+    /// the delegate still hears it end.
+    @Test func reloadingWhileARowLandsStillEndsTheMove() async throws {
+        let fixture = makeGrid()
+
+        fixture.drag(row: 2, by: fixture.middle(ofRow: 5).y - fixture.middle(ofRow: 2).y + 1)
+
+        UIView.setAnimationsEnabled(false)
+        defer { UIView.setAnimationsEnabled(true) }
+
+        // The landing finishes on a later turn of the main queue: reload first.
+        fixture.grid.endRowMove(cancelled: false)
+        #expect(fixture.layout.rowMove != nil)
+        fixture.grid.reloadData()
+
+        for _ in 0..<200 where fixture.delegate.rowMoveEvents.count < 2 {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+
+        #expect(fixture.layout.rowMove == nil)
+        #expect(fixture.dataSource.moves.isEmpty)
+        #expect(fixture.delegate.rowMoveEvents == ["begin 0-2", "end 0-2 0-2"])
     }
 
     /// Reloading in the middle of a move drops it, leaving the row in place.
