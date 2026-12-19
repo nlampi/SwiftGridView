@@ -63,6 +63,14 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
         return self.rowOrders[section]?[row] ?? row
     }
 
+    /// A cell's text, numbering its row as it was before any rows were moved,
+    /// so labels and copies agree.
+    private func cellText(at indexPath: IndexPath) -> String {
+        let row = self.originalRow(indexPath.sgRow, inSection: indexPath.sgSection)
+
+        return "(\(indexPath.sgSection), \(indexPath.sgColumn), \(row))"
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
 
@@ -451,7 +459,7 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
                 textCell.backgroundView?.backgroundColor = UIColor(red: r, green: g, blue: b, alpha: 1.0)
             }
 
-            textCell.textLabel.text = "(\(indexPath.sgSection), \(indexPath.sgColumn), \(row))"
+            textCell.textLabel.text = self.cellText(at: indexPath)
 
             self.applyZoomedFont(to: textCell)
             cell = textCell
@@ -469,7 +477,7 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
                 nibCell.backgroundView?.backgroundColor = UIColor(red: r, green: g, blue: b, alpha: 1.0)
             }
 
-            nibCell.textLabel.text = "(\(indexPath.sgSection), \(indexPath.sgColumn), \(row))"
+            nibCell.textLabel.text = self.cellText(at: indexPath)
 
             self.applyZoomedFont(to: nibCell)
             cell = nibCell
@@ -487,7 +495,7 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
             if let range = dataGridView.selectedRange, range.count > 1, range.contains(indexPath) {
                 UIPasteboard.general.string = self.text(of: range)
             } else {
-                UIPasteboard.general.string = "(\(indexPath.sgSection), \(indexPath.sgColumn), \(indexPath.sgRow))"
+                UIPasteboard.general.string = self.cellText(at: indexPath)
             }
 
             return true
@@ -745,7 +753,7 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
     private func text(of range: SwiftGridSelectionRange) -> String {
 
         return range.rows.map { row in
-            range.columns.map { "(\(range.section), \($0), \(row))" }.joined(separator: "\t")
+            range.columns.map { self.cellText(at: IndexPath(forSGRow: row, atColumn: $0, inSection: range.section)) }.joined(separator: "\t")
         }.joined(separator: "\n")
     }
 
@@ -812,7 +820,7 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
     func dataGridView(_ dataGridView: SwiftGridView, contextMenuConfigurationForCellAt indexPath: IndexPath, point: CGPoint)
         -> UIContextMenuConfiguration?
     {
-        let text = "(\(indexPath.sgSection), \(indexPath.sgColumn), \(indexPath.sgRow))"
+        let text = self.cellText(at: indexPath)
 
         // A cell in the selected range offers actions on the whole range, and
         // the grid lifts the range in the preview.
