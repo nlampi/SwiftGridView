@@ -43,7 +43,8 @@ import UIKit
         let grid = SwiftGridView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
         let dataSource = SGMockGeometryDataSource()
         let delegate = SGMockGeometryDelegate()
-        dataSource.rowCounts = [6, 6, 6]
+        // A long last section, so the grid scrolls far enough for it to push section 1 up.
+        dataSource.rowCounts = [6, 6, 30]
         dataSource.frozenColumns = frozenColumns
         dataSource.frozenRowsPerSection = 1
         dataSource.columnGroupings = [[1, 3]]
@@ -95,35 +96,46 @@ import UIKit
 
             #expect(lowerMax < higherMin, "layer \(lower) reaches \(lowerMax), layer \(higher) starts at \(higherMin)")
         }
-
     }
 
-    /// The case reported: the next section pushes a full width section header
-    /// up, partly under the sticky grid header, which must stay on top in
-    /// every column. Grid header column 3 sits under a grouped header.
-    @Test func aPushedSectionHeaderGoesUnderTheGridHeader() throws {
-        let fixture = makeGrid(span: .fullWidth, frozenColumns: 1)
+    /// The case reported: the next section pushes a section header up, partly
+    /// under the sticky grid header, which must stay on top in every column.
+    /// Each scroll offset probes every grid header element on screen, the
+    /// frozen column and the grouped header included, scrolled sideways and
+    /// not.
+    @Test(arguments: [SwiftGridSpan.perColumn, .fullWidth], [0, 1])
+    func aPushedSectionHeaderGoesUnderTheGridHeader(span: SwiftGridSpan, section: Int) throws {
+        let fixture = makeGrid(span: span, frozenColumns: 1)
         let grid = fixture.grid
         let layout = fixture.layout
+        let gridHeaderKinds: Set<String> = [SwiftGridElementKindHeader, SwiftGridElementKindGroupedHeader]
         var checked = 0
 
-        for y in stride(from: CGFloat(0), through: layout.collectionViewContentSize.height - 480, by: 5) {
-            grid.setContentOffset(CGPoint(x: 0, y: y), animated: false)
-            grid.layoutIfNeeded()
+        for x in [CGFloat(0), 100] {
+            for y in stride(from: CGFloat(0), through: layout.collectionViewContentSize.height - 480, by: 5) {
+                grid.setContentOffset(CGPoint(x: x, y: y), animated: false)
+                grid.layoutIfNeeded()
 
-            guard
-                let sectionHeader = layout.layoutAttributesForSupplementaryView(ofKind: SwiftGridElementKindSectionHeader, at: IndexPath(item: 0, section: 0)),
-                sectionHeader.frame.minY < y + 40
-            else { continue }
+                let visible = grid.collectionView.bounds
+                let attributes = layout.layoutAttributesForElements(in: visible) ?? []
+                let sectionHeaders = attributes.filter {
+                    $0.representedElementKind == SwiftGridElementKindSectionHeader && $0.indexPath.section == section
+                }
+                let gridHeaders = attributes.filter { gridHeaderKinds.contains($0.representedElementKind ?? "") }
 
-            // A point over grid header column 3, inside the pushed-up section header.
-            let point = CGPoint(x: 310, y: max(sectionHeader.frame.minY, y) + 1)
-            guard sectionHeader.frame.contains(point) else { continue }
+                for gridHeader in gridHeaders {
+                    for sectionHeader in sectionHeaders {
+                        // Where the two overlap on screen, the grid header wins.
+                        let overlap = gridHeader.frame.intersection(sectionHeader.frame).intersection(visible)
+                        guard overlap.width >= 1, overlap.height >= 1 else { continue }
 
-            // The grid header there, or the grouped header above it.
-            let kind = grid.indexPathForSupplementaryView(at: point)?.kind
-            #expect(kind == SwiftGridElementKindHeader || kind == SwiftGridElementKindGroupedHeader, "y \(y): \(String(describing: kind))")
-            checked += 1
+                        let point = CGPoint(x: overlap.midX, y: overlap.midY)
+                        let kind = grid.indexPathForSupplementaryView(at: point)?.kind
+                        #expect(kind.map(gridHeaderKinds.contains) == true, "offset (\(x), \(y)) at \(point): \(String(describing: kind))")
+                        checked += 1
+                    }
+                }
+            }
         }
 
         #expect(checked > 0)
