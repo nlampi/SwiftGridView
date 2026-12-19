@@ -505,17 +505,14 @@ class SwiftGridLayout: UICollectionViewLayout {
 
         attributes.frame = CGRect(x: xOffset, y: yOffset, width: self.zoomModifiedWidth(cellSize.width), height: cellSize.height)
 
-        // Frozen column
+        // Frozen columns sit in their own band, frozen rows over the rest of
+        // their column; other cells stay below every band, frozen rows over
+        // the rows that scroll under them.
         if currentColumn < self.frozenColumnsCount {
-            // Frozen row
-            if rowNumber < self.frozenRowCounts[indexPath.section] {
-                attributes.zIndex = Int.max - currentColumn - 2  // FIXME: Something better?
-            } else {
-                attributes.zIndex = Int.max - currentColumn - 3  // FIXME: Something better?
-            }
+            let frozenRow = rowNumber < self.frozenRowCounts[indexPath.section]
+            attributes.zIndex = Self.zIndex(in: .frozenColumnCells, column: 2 * currentColumn + (frozenRow ? 0 : 1))
         } else if rowNumber < self.frozenRowCounts[indexPath.section] {
-            // Frozen row
-            attributes.zIndex = indexPath.section + 1  // FIXME: Something better?
+            attributes.zIndex = indexPath.section + 1
         } else {
             attributes.zIndex = indexPath.section
         }
@@ -568,7 +565,7 @@ class SwiftGridLayout: UICollectionViewLayout {
         }
 
         attributes.frame = CGRect(x: xOffset, y: yOffset, width: self.zoomModifiedWidth(viewSize.width), height: viewSize.height)
-        attributes.zIndex = Int.max - indexPath.item  // FIXME: Something better?
+        attributes.zIndex = Self.zIndex(in: .gridHeadersAndFooters, column: indexPath.item)
 
         return attributes
     }
@@ -605,7 +602,7 @@ class SwiftGridLayout: UICollectionViewLayout {
         // FIXME: Sticky header
 
         attributes.frame = CGRect(x: xOffset, y: yOffset, width: width, height: height)
-        attributes.zIndex = Int.max - self.columnGroupings[indexPath.item][0]  // FIXME: Something better?
+        attributes.zIndex = Self.zIndex(in: .gridHeadersAndFooters, column: self.columnGroupings[indexPath.item][0])
 
         return attributes
     }
@@ -628,7 +625,7 @@ class SwiftGridLayout: UICollectionViewLayout {
 
         attributes.frame = CGRect(x: horizontal.x, y: yOffset, width: horizontal.width, height: viewSize.height)
         attributes.contentInsets = self.contentInsets(ofKind: SwiftGridElementKindFooter, inSection: 0, frame: attributes.frame)
-        attributes.zIndex = Int.max - indexPath.item  // FIXME: Something better?
+        attributes.zIndex = Self.zIndex(in: .gridHeadersAndFooters, column: indexPath.item)
 
         return attributes
     }
@@ -662,7 +659,7 @@ class SwiftGridLayout: UICollectionViewLayout {
 
         attributes.frame = CGRect(x: horizontal.x, y: yOffset, width: horizontal.width, height: viewSize.height)
         attributes.contentInsets = self.contentInsets(ofKind: SwiftGridElementKindSectionHeader, inSection: indexPath.section, frame: attributes.frame)
-        attributes.zIndex = Int.max - indexPath.item - 1  // FIXME: Something better?
+        attributes.zIndex = Self.zIndex(in: .sectionHeaders, column: indexPath.item)
 
         return attributes
     }
@@ -687,7 +684,7 @@ class SwiftGridLayout: UICollectionViewLayout {
 
         attributes.frame = CGRect(x: horizontal.x, y: yOffset, width: horizontal.width, height: viewSize.height)
         attributes.contentInsets = self.contentInsets(ofKind: SwiftGridElementKindSectionFooter, inSection: indexPath.section, frame: attributes.frame)
-        attributes.zIndex = Int.max - indexPath.item - 2  // FIXME: Something better?
+        attributes.zIndex = Self.zIndex(in: .sectionFooters, column: indexPath.item)
 
         return attributes
     }
@@ -962,6 +959,27 @@ class SwiftGridLayout: UICollectionViewLayout {
         let rowOffsets = self.rowOffsets(inSection: indexPath.section)
 
         return rowOffsets[min(max(maxRow, 0), rowOffsets.count - 1)]
+    }
+
+    // MARK: - Layering
+
+    /// Bands of `zIndex`, top first. Whatever pins on top draws over what
+    /// scrolls under it whichever columns the two are in: a pushed-up section
+    /// header goes under the sticky grid header, and a full width view, which
+    /// reports column 0, stays in its own band. Within a band, lower columns
+    /// draw over higher ones, so frozen columns cover what scrolls under them.
+    /// Cells outside frozen columns sit below every band, at their section's
+    /// index.
+    enum Layer: Int {
+        case gridHeadersAndFooters, sectionHeaders, sectionFooters, frozenColumnCells
+    }
+
+    /// Room for this many columns in a band.
+    static let zIndexBandSize = 1 << 24
+
+    static func zIndex(in layer: Layer, column: Int) -> Int {
+
+        return Int.max - layer.rawValue * zIndexBandSize - min(max(column, 0), zIndexBandSize - 1)
     }
 
     // MARK: - Hit Testing
