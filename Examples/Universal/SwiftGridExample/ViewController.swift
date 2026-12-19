@@ -705,7 +705,10 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
     // Once the user lets go of a range of several cells, offer to copy it in an
     // edit menu over the range, as spreadsheets do.
     func dataGridView(_ dataGridView: SwiftGridView, didFinishSelectingRange range: SwiftGridSelectionRange) {
-        guard #available(iOS 16.0, *), range.count > 1, let editMenu = self.rangeEditMenu as? UIEditMenuInteraction,
+        // VoiceOver users stretch a range a cell at a time, each step a finished
+        // selection: a menu after every one would take their focus.
+        guard #available(iOS 16.0, *), !UIAccessibility.isVoiceOverRunning, range.count > 1,
+            let editMenu = self.rangeEditMenu as? UIEditMenuInteraction,
             let rect = dataGridView.rectForSelectedRange()
         else {
 
@@ -808,7 +811,7 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
             }
         }
 
-        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
             UIMenu(
                 title: text,
                 children: [
@@ -819,7 +822,7 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
                         dataGridView.selectRowAtIndexPath(indexPath, animated: true)
                     },
                     // rectForRow(at:) gives the row's frame wherever the grid is scrolled.
-                    UIAction(title: "Highlight Row", image: UIImage(systemName: "highlighter")) { [weak self] _ in
+                    UIAction(title: "Highlight Row", image: UIImage(systemName: "highlighter")) { _ in
                         if let rowRect = dataGridView.rectForRow(at: indexPath) {
                             self?.flash(rowRect)
                         }
