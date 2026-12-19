@@ -297,6 +297,7 @@ class SwiftGridLayout: UICollectionViewLayout {
         _spans = [:]
         _columnOffsets = nil
         _rowOffsets = [:]
+        _displayedRowOffsets = nil
         _sectionOffsets = nil
     }
 
@@ -381,7 +382,6 @@ class SwiftGridLayout: UICollectionViewLayout {
             }
 
             let rowCount = self.numberOfRowsInSection(sectionIndex)
-            let numberOfItemsInSection: Int = columnCount * rowCount
 
             // Add section headers
             // Skip section headers when height is 0
@@ -403,19 +403,17 @@ class SwiftGridLayout: UICollectionViewLayout {
 
             // Add frozen row cells
             let frozenRowCount: Int = min(self.frozenRowCounts[sectionIndex], rowCount)
-            let numberOfFrozenItemsInSection: Int = columnCount * frozenRowCount
 
-            self.appendItemAttributes(
-                inSection: sectionIndex, from: 0, to: numberOfFrozenItemsInSection, in: rect, isPastRect: isPastRect, to: &attributesArray)
+            self.appendItemAttributes(inSection: sectionIndex, rows: 0..<frozenRowCount, in: rect, isPastRect: isPastRect, to: &attributesArray)
 
-            // Add row cells, starting from the first unfrozen row that reaches
-            // into the rect.
+            // Add row cells, starting from the first unfrozen position that
+            // reaches into the rect, in the order the rows are drawn: a row
+            // being moved is drawn away from its own place.
             let rowsTop = sectionOffsets[sectionIndex] + sectionHeaderHeight
-            let startRow = max(self.firstRow(endingBelow: rect.minY - rowsTop, inSection: sectionIndex), frozenRowCount)
+            let startPosition = max(self.firstRow(endingBelow: rect.minY - rowsTop, inSection: sectionIndex), frozenRowCount)
+            let rows = (startPosition..<rowCount).lazy.map { self.row(displayedAt: $0, inSection: sectionIndex) }
 
-            self.appendItemAttributes(
-                inSection: sectionIndex, from: startRow * columnCount, to: numberOfItemsInSection, in: rect, isPastRect: isPastRect,
-                to: &attributesArray)
+            self.appendItemAttributes(inSection: sectionIndex, rows: rows, in: rect, isPastRect: isPastRect, to: &attributesArray)
 
             // Add section footers
             // Skip section footers when height is 0
@@ -457,31 +455,28 @@ class SwiftGridLayout: UICollectionViewLayout {
         return attributesArray
     }
 
-    /// Appends the attributes of the items in `startItem..<endItem` that
+    /// Appends the attributes of the cells in `rows`, top to bottom, that
     /// intersect `rect`, skipping the rest of a row once it passes the rect and
     /// stopping once a row starts below it.
-    fileprivate func appendItemAttributes(
-        inSection section: Int, from startItem: Int, to endItem: Int, in rect: CGRect,
-        isPastRect: (UICollectionViewLayoutAttributes, Int) -> Bool, to attributesArray: inout [UICollectionViewLayoutAttributes]
-    ) {
+    fileprivate func appendItemAttributes<Rows: Sequence>(
+        inSection section: Int, rows: Rows, in rect: CGRect, isPastRect: (UICollectionViewLayoutAttributes, Int) -> Bool,
+        to attributesArray: inout [UICollectionViewLayoutAttributes]
+    ) where Rows.Element == Int {
         let columnCount = self.numberOfColumns()
-        var attributeIndex = startItem
 
-        while attributeIndex < endItem {
-            let column = attributeIndex % columnCount
-            let layoutAttributes = self.layoutAttributesForItem(at: IndexPath(item: attributeIndex, section: section))!
+        for row in rows {
+            for column in 0..<columnCount {
+                let layoutAttributes = self.layoutAttributesForItem(at: IndexPath(item: row * columnCount + column, section: section))!
 
-            if (rect.intersects(layoutAttributes.frame)) {
-                attributesArray.append(layoutAttributes)
-                attributeIndex += 1
-            } else if layoutAttributes.frame.origin.y > rect.maxY {
-                // All future values are not visible.
-                break
-            } else if isPastRect(layoutAttributes, column) {
-                // Skip to next row.
-                attributeIndex = (attributeIndex / columnCount + 1) * columnCount
-            } else {
-                attributeIndex += 1
+                if (rect.intersects(layoutAttributes.frame)) {
+                    attributesArray.append(layoutAttributes)
+                } else if layoutAttributes.frame.origin.y > rect.maxY {
+                    // All future values are not visible.
+                    return
+                } else if isPastRect(layoutAttributes, column) {
+                    // Skip to next row.
+                    break
+                }
             }
         }
     }
@@ -516,6 +511,12 @@ class SwiftGridLayout: UICollectionViewLayout {
             attributes.zIndex = indexPath.section + 1
         } else {
             attributes.zIndex = indexPath.section
+        }
+
+        // A row being moved leaves a gap where it is headed; a snapshot of it
+        // follows the touch.
+        if let rowMove, rowMove.section == indexPath.section, rowMove.row == rowNumber {
+            attributes.isHidden = true
         }
 
         return attributes
@@ -882,10 +883,16 @@ class SwiftGridLayout: UICollectionViewLayout {
         return self.stickyGridHeader ? self.supplementaryHeight(ofKind: SwiftGridElementKindHeader, at: IndexPath(item: 0, section: 0)) : 0
     }
 
+    /// The height of the grid footer while it is pinned to the bottom, or zero.
+    var pinnedGridFooterHeight: CGFloat {
+
+        return self.stickyGridFooter ? self.supplementaryHeight(ofKind: SwiftGridElementKindFooter, at: IndexPath(item: 0, section: 0)) : 0
+    }
+
     func verticalOffsetAtIndexPath(_ indexPath: IndexPath) -> CGFloat {
         let rowNumber: Int = indexPath.item / self.numberOfColumns()
         let sectionHeaderHeight = self.supplementaryHeight(ofKind: SwiftGridElementKindSectionHeader, at: indexPath)
-        let rowOffset = self.rowHeightSumToRow(rowNumber, atIndexPath: indexPath)
+        let rowOffset = self.displayedRowOffsets(inSection: indexPath.section)[self.displayedRow(rowNumber, inSection: indexPath.section)]
         var offset: CGFloat = self.sectionOffsets[indexPath.section] + sectionHeaderHeight + rowOffset
 
         // Frozen Rows
@@ -910,11 +917,13 @@ class SwiftGridLayout: UICollectionViewLayout {
         return offset
     }
 
-    /// The first row of a section whose bottom lies below `offset`, measured
-    /// from the top of the section's first row. Returns the row count when
-    /// every row ends at or above `offset`.
+    /// The first position in a section whose bottom lies below `offset`,
+    /// measured from the top of the section's first row. Positions are rows in
+    /// the order they are drawn, which differs from the rows' own order only
+    /// while one is being moved. Returns the row count when every row ends at
+    /// or above `offset`.
     func firstRow(endingBelow offset: CGFloat, inSection section: Int) -> Int {
-        let rowOffsets = self.rowOffsets(inSection: section)
+        let rowOffsets = self.displayedRowOffsets(inSection: section)
 
         if offset < 0 {
 
@@ -968,6 +977,122 @@ class SwiftGridLayout: UICollectionViewLayout {
         let rowOffsets = self.rowOffsets(inSection: indexPath.section)
 
         return rowOffsets[min(max(maxRow, 0), rowOffsets.count - 1)]
+    }
+
+    // MARK: - Row Moves
+
+    /// A row being dragged to a new place in its section. It is drawn hidden at
+    /// `destination`, and the rows between shift by one to make room. Rows are
+    /// numbered as the data source numbers them; frozen rows never move.
+    struct RowMove: Equatable {
+        let section: Int
+        let row: Int
+        var destination: Int
+    }
+
+    /// The row being moved, if any. Setting it invalidates the layout, so the
+    /// rows animate to their new places inside a batch update.
+    var rowMove: RowMove? {
+        didSet {
+            guard rowMove != oldValue else {
+
+                return
+            }
+
+            _displayedRowOffsets = nil
+            self.invalidateLayout()
+        }
+    }
+
+    /// The position a row is drawn at: its own, unless a row moving in its
+    /// section has pushed it up or down by one, or it is that row.
+    func displayedRow(_ row: Int, inSection section: Int) -> Int {
+        guard let rowMove, rowMove.section == section else {
+
+            return row
+        }
+
+        if row == rowMove.row {
+
+            return rowMove.destination
+        } else if rowMove.row < row && row <= rowMove.destination {
+
+            return row - 1
+        } else if rowMove.destination <= row && row < rowMove.row {
+
+            return row + 1
+        }
+
+        return row
+    }
+
+    /// The row drawn at a position: the inverse of `displayedRow(_:inSection:)`.
+    func row(displayedAt position: Int, inSection section: Int) -> Int {
+        guard let rowMove, rowMove.section == section else {
+
+            return position
+        }
+
+        if position == rowMove.destination {
+
+            return rowMove.row
+        } else if rowMove.row <= position && position < rowMove.destination {
+
+            return position + 1
+        } else if rowMove.destination < position && position <= rowMove.row {
+
+            return position - 1
+        }
+
+        return position
+    }
+
+    fileprivate var _displayedRowOffsets: [CGFloat]?
+    /// Like `rowOffsets(inSection:)`, indexed by the position a row is drawn
+    /// at. The same array unless a row is moving in the section.
+    func displayedRowOffsets(inSection section: Int) -> [CGFloat] {
+        let natural = self.rowOffsets(inSection: section)
+
+        guard let rowMove, rowMove.section == section else {
+
+            return natural
+        }
+
+        if let cached = _displayedRowOffsets {
+
+            return cached
+        }
+
+        var offsets: [CGFloat] = [0]
+        offsets.reserveCapacity(natural.count)
+
+        for position in 0..<(natural.count - 1) {
+            let row = self.row(displayedAt: position, inSection: section)
+            offsets.append(offsets[position] + natural[row + 1] - natural[row])
+        }
+
+        _displayedRowOffsets = offsets
+
+        return offsets
+    }
+
+    /// The number of frozen rows a section shows: those pinned at its top.
+    func frozenRowCount(inSection section: Int) -> Int {
+
+        return min(self.frozenRowCounts[section], self.numberOfRowsInSection(section))
+    }
+
+    /// The top of a section's first row, before any pinning.
+    func rowsTop(inSection section: Int) -> CGFloat {
+
+        return self.sectionOffsets[section] + self.supplementaryHeight(ofKind: SwiftGridElementKindSectionHeader, at: IndexPath(item: 0, section: section))
+    }
+
+    /// The height of a row, at the current zoom.
+    func heightOfRow(_ row: Int, inSection section: Int) -> CGFloat {
+        let offsets = self.rowOffsets(inSection: section)
+
+        return offsets[row + 1] - offsets[row]
     }
 
     // MARK: - Layering

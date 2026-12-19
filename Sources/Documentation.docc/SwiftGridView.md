@@ -72,6 +72,17 @@ Touch and hold, or right-click with a pointer, a cell, header or footer to show 
 - ``SwiftGridViewDelegate/dataGridView(_:contextMenuConfigurationForCellAt:point:)``
 - ``SwiftGridViewDelegate/dataGridView(_:contextMenuConfigurationForSupplementaryViewOfKind:at:point:)``
 
+### Moving Rows
+
+Turn on ``SwiftGridView/SwiftGridView/isReorderingRows`` and a touch and hold on a row lifts it, frozen columns included; dragging moves it within its section, the other rows making room, and the grid scrolls when the row nears the top or bottom. The data source says which rows can move and moves them in its model. Frozen rows stay put, and while rows can move, touch and hold moves them rather than showing context menus.
+
+- ``SwiftGridView/SwiftGridView/isReorderingRows``
+- ``SwiftGridViewDataSource/dataGridView(_:canMoveRowAt:)``
+- ``SwiftGridViewDataSource/dataGridView(_:moveRowAt:to:)``
+- ``SwiftGridViewDelegate/dataGridView(_:targetIndexPathForMoveFromRowAt:toProposedIndexPath:)``
+- ``SwiftGridViewDelegate/dataGridView(_:didBeginMovingRowAt:)``
+- ``SwiftGridViewDelegate/dataGridView(_:didEndMovingRowAt:to:)``
+
 ### Cells and Reusable Views
 
 - ``SwiftGridCell``

@@ -46,6 +46,18 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
     private var zoomLabel: UILabel!
     private var axisControl: UISegmentedControl!
     private var pinningControl: UISegmentedControl!
+    private var holdControl: UISegmentedControl!
+
+    /// The rows of each section in the order shown, by their original number,
+    /// once a row has been moved; a section absent here is in order.
+    private var rowOrders: [Int: [Int]] = [:]
+
+    /// The original number of the row shown at a position, which its label
+    /// and colour follow as it moves.
+    private func originalRow(_ row: Int, inSection section: Int) -> Int {
+
+        return self.rowOrders[section]?[row] ?? row
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -151,7 +163,24 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
         pinningCaption.font = UIFont.preferredFont(forTextStyle: .caption1)
         pinningCaption.textColor = UIColor.secondaryLabel
 
-        let axisStack = UIStackView(arrangedSubviews: [axisCaption, self.axisControl, pinningCaption, self.pinningControl])
+        // What touch and hold does: show a context menu, or lift the row to
+        // move it.
+        self.holdControl = UISegmentedControl(items: ["Menus", "Move rows"])
+        self.holdControl.translatesAutoresizingMaskIntoConstraints = false
+        self.holdControl.selectedSegmentIndex = 0
+        self.holdControl.backgroundColor = UIColor.systemBackground
+        self.holdControl.addTarget(self, action: #selector(didChangeHold(_:)), for: .valueChanged)
+
+        let holdCaption = UILabel()
+        holdCaption.translatesAutoresizingMaskIntoConstraints = false
+        holdCaption.text = "Touch and hold"
+        holdCaption.textAlignment = .center
+        holdCaption.font = UIFont.preferredFont(forTextStyle: .caption1)
+        holdCaption.textColor = UIColor.secondaryLabel
+
+        let axisStack = UIStackView(arrangedSubviews: [
+            axisCaption, self.axisControl, pinningCaption, self.pinningControl, holdCaption, self.holdControl,
+        ])
         axisStack.translatesAutoresizingMaskIntoConstraints = false
         axisStack.axis = .vertical
         axisStack.spacing = 6
@@ -189,6 +218,10 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
 
         self.dataGridView.stickyGridHeader = index == 0 || index == 1
         self.dataGridView.stickyGridFooter = index == 0 || index == 2
+    }
+
+    @objc private func didChangeHold(_ sender: UISegmentedControl) {
+        self.dataGridView.isReorderingRows = sender.selectedSegmentIndex == 1
     }
 
     @objc private func didChangeZoomAxis(_ sender: UISegmentedControl) {
@@ -267,6 +300,7 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
         frozenColumns = Int(arc4random_uniform(4))
         columnCount = Int(arc4random_uniform(30)) + 1
         rowCountIncrease = Int(arc4random_uniform(50))
+        rowOrders = [:]
 
         self.dataGridView.reloadData()
     }
@@ -371,6 +405,7 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
     // Cells
     func dataGridView(_ dataGridView: SwiftGridView, cellAtIndexPath indexPath: IndexPath) -> SwiftGridCell {
         let cell: SwiftGridCell
+        let row = self.originalRow(indexPath.sgRow, inSection: indexPath.sgSection)
 
         if (indexPath.sgColumn > 0) {
             let textCell: BasicTextCell =
@@ -380,13 +415,13 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
                 textCell.backgroundView?.backgroundColor = UIColor.cyan
             } else {
                 let r: CGFloat = (147 + CGFloat(indexPath.sgSection) * 10) / 255
-                let g: CGFloat = (173 + CGFloat(indexPath.sgRow) * 2) / 255
+                let g: CGFloat = (173 + CGFloat(row) * 2) / 255
                 let b: CGFloat = (207 + CGFloat(indexPath.sgColumn) * 2) / 255
 
                 textCell.backgroundView?.backgroundColor = UIColor(red: r, green: g, blue: b, alpha: 1.0)
             }
 
-            textCell.textLabel.text = "(\(indexPath.sgSection), \(indexPath.sgColumn), \(indexPath.sgRow))"
+            textCell.textLabel.text = "(\(indexPath.sgSection), \(indexPath.sgColumn), \(row))"
 
             self.applyZoomedFont(to: textCell)
             cell = textCell
@@ -398,19 +433,34 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
                 nibCell.backgroundView?.backgroundColor = UIColor.cyan
             } else {
                 let r: CGFloat = (147 + CGFloat(indexPath.sgSection) * 10) / 255
-                let g: CGFloat = (173 + CGFloat(indexPath.sgRow) * 2) / 255
+                let g: CGFloat = (173 + CGFloat(row) * 2) / 255
                 let b: CGFloat = (207 + CGFloat(indexPath.sgColumn) * 2) / 255
 
                 nibCell.backgroundView?.backgroundColor = UIColor(red: r, green: g, blue: b, alpha: 1.0)
             }
 
-            nibCell.textLabel.text = "(\(indexPath.sgSection), \(indexPath.sgColumn), \(indexPath.sgRow))"
+            nibCell.textLabel.text = "(\(indexPath.sgSection), \(indexPath.sgColumn), \(row))"
 
             self.applyZoomedFont(to: nibCell)
             cell = nibCell
         }
 
         return cell
+    }
+
+    // Moving rows, with "Move rows" picked under Touch and hold. Frozen rows
+    // stay put whatever this says.
+    func dataGridView(_ dataGridView: SwiftGridView, canMoveRowAt indexPath: IndexPath) -> Bool {
+
+        return true
+    }
+
+    func dataGridView(_ dataGridView: SwiftGridView, moveRowAt sourceIndexPath: IndexPath, to destinationIndexPath: IndexPath) {
+        let section = sourceIndexPath.sgSection
+        var order = self.rowOrders[section] ?? Array(0..<self.dataGridView(dataGridView, numberOfRowsInSection: section))
+        let row = order.remove(at: sourceIndexPath.sgRow)
+        order.insert(row, at: destinationIndexPath.sgRow)
+        self.rowOrders[section] = order
     }
 
     // Header / Footer Views

@@ -68,6 +68,7 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
         // One interaction for cells, headers and footers, which the collection
         // view's own context menus don't reach.
         collectionView.addInteraction(UIContextMenuInteraction(delegate: self))
+        collectionView.addGestureRecognizer(sgRowMoveRecognizer)
 
         // Zooms and invalidations rebuild the size in the layout, which reports
         // each rebuild. reloadData() reports its own once the reload is done.
@@ -107,6 +108,16 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
     /// What the current context menu is for, in collection view terms, so its
     /// preview can lift that view.
     fileprivate var sgContextMenuTarget: (category: UICollectionView.ElementCategory, kind: String?, indexPath: IndexPath)?
+    /// Lifts a row while `isReorderingRows` is on. Other ways to start a move,
+    /// such as a drag handle, can feed the same row move session.
+    fileprivate(set) lazy var sgRowMoveRecognizer: UILongPressGestureRecognizer = {
+        let recognizer = UILongPressGestureRecognizer(target: self, action: #selector(SwiftGridView.handleRowMoveGesture(_:)))
+        recognizer.minimumPressDuration = 0.25
+        recognizer.isEnabled = false
+
+        return recognizer
+    }()
+    fileprivate(set) var sgRowMoveSession: SwiftGridRowMoveSession?
     fileprivate var sgSectionCount: Int {
         get {
             if (_sgSectionCount == 0) {
@@ -201,6 +212,22 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
 
     /// If row selection is enabled, then entire rows will be selected rather than individual cells. This applies to section headers/footers in addition to rows.
     open var rowSelectionEnabled: Bool = false
+
+    /**
+     Whether the user can move rows: a touch and hold on a row lifts it, and dragging moves it within its section,
+     the other rows making room. Off by default; turn it on for an edit mode, say.
+
+     Which rows can move is up to ``SwiftGridViewDataSource/dataGridView(_:canMoveRowAt:)``, and the data source moves
+     the row in its model in ``SwiftGridViewDataSource/dataGridView(_:moveRowAt:to:)``. Frozen rows never move. While
+     it is on, the touch and hold moves rows rather than showing context menus. Turning it off ends a move in
+     progress, leaving the row where it started.
+     */
+    open var isReorderingRows: Bool = false {
+        didSet {
+            // Disabling the recognizer cancels it, which ends any move.
+            sgRowMoveRecognizer.isEnabled = isReorderingRows
+        }
+    }
 
     /// Array of `SwiftGridCell` for all visible cells.
     open var visibleCells: [SwiftGridCell] {
@@ -552,6 +579,9 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
         // delegate is told, otherwise a host scaling its own cell content by
         // the zoom scale would be left out of sync with the grid.
         let previousZoomScale = sgCollectionViewLayout.zoomScale
+
+        // Rows may have changed under a move in progress: drop it.
+        abandonRowMove()
 
         _sgSectionCount = 0
         _sgColumnCount = 0
@@ -1197,7 +1227,8 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
     {
         sgContextMenuTarget = nil
 
-        guard let delegate, dataSource != nil, let attributes = sgCollectionViewLayout.topmostAttributes(at: location) else {
+        // While rows can be moved, a touch and hold moves them instead.
+        guard !isReorderingRows, let delegate, dataSource != nil, let attributes = sgCollectionViewLayout.topmostAttributes(at: location) else {
 
             return nil
         }
@@ -1289,6 +1320,307 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
         }
 
         return UITargetedPreview(view: view)
+    }
+
+    // MARK: - Moving Rows
+
+    @objc internal func handleRowMoveGesture(_ recognizer: UILongPressGestureRecognizer) {
+        switch recognizer.state {
+        case .began:
+            beginRowMove(at: recognizer.location(in: collectionView), touchY: recognizer.location(in: self).y)
+        case .changed:
+            moveRow(touchY: recognizer.location(in: self).y)
+        case .ended:
+            endRowMove(cancelled: false)
+        case .cancelled, .failed:
+            endRowMove(cancelled: true)
+        default:
+            break
+        }
+    }
+
+    /// Swift Grid index path of a row, with column 0.
+    fileprivate func rowIndexPath(_ row: Int, inSection section: Int) -> IndexPath {
+
+        return IndexPath(forSGRow: row, atColumn: 0, inSection: section)
+    }
+
+    /// Lifts the row under a point in content coordinates, if it can move: a
+    /// snapshot of what is drawn of it, frozen columns included, follows the
+    /// touch, and the row itself leaves a gap where it is headed.
+    func beginRowMove(at location: CGPoint, touchY: CGFloat) {
+        let layout = sgCollectionViewLayout!
+
+        guard sgRowMoveSession == nil, layout.rowMove == nil, let dataSource, let attributes = layout.topmostAttributes(at: location),
+            attributes.representedElementCategory == .cell
+        else {
+
+            return
+        }
+
+        let section = attributes.indexPath.section
+        let row = attributes.indexPath.item / sgColumnCount
+
+        guard row >= layout.frozenRowCount(inSection: section), dataSource.dataGridView(self, canMoveRowAt: rowIndexPath(row, inSection: section)) else {
+
+            return
+        }
+
+        let visible = collectionView.bounds
+        let rowRect = CGRect(x: visible.minX, y: attributes.frame.minY, width: visible.width, height: attributes.frame.height)
+
+        // A view that is not on screen has nothing to snapshot: an empty view
+        // stands in, so the row still moves.
+        let snapshot = collectionView.resizableSnapshotView(from: rowRect, afterScreenUpdates: false, withCapInsets: .zero) ?? UIView()
+        snapshot.frame = convert(rowRect, from: collectionView)
+        snapshot.layer.shadowColor = UIColor.black.cgColor
+        snapshot.layer.shadowOffset = CGSize(width: 0, height: 4)
+        snapshot.layer.shadowRadius = 8
+        snapshot.layer.shadowOpacity = 0
+        addSubview(snapshot)
+
+        let session = SwiftGridRowMoveSession(section: section, row: row, snapshot: snapshot, touchOffset: touchY - snapshot.frame.minY, touchY: touchY)
+        sgRowMoveSession = session
+
+        UIView.animate(withDuration: 0.2) {
+            snapshot.layer.shadowOpacity = 0.3
+            snapshot.alpha = 0.95
+        }
+
+        layout.rowMove = SwiftGridLayout.RowMove(section: section, row: row, destination: row)
+        delegate?.dataGridView(self, didBeginMovingRowAt: rowIndexPath(row, inSection: section))
+
+        let displayLink = CADisplayLink(target: self, selector: #selector(SwiftGridView.autoScrollRowMove(_:)))
+        displayLink.add(to: .main, forMode: .common)
+        session.displayLink = displayLink
+    }
+
+    /// Follows the touch, which is in the grid's coordinates.
+    func moveRow(touchY: CGFloat) {
+        guard let session = sgRowMoveSession else {
+
+            return
+        }
+
+        session.touchY = touchY
+        positionRowMoveSnapshot(session)
+        retargetRowMove(session)
+    }
+
+    /// Keeps the snapshot under the touch and inside the collection view.
+    fileprivate func positionRowMoveSnapshot(_ session: SwiftGridRowMoveSession) {
+        let area = collectionView.frame
+        var frame = session.snapshot.frame
+        frame.origin.y = min(max(session.touchY - session.touchOffset, area.minY - frame.height / 2), area.maxY - frame.height / 2)
+        session.snapshot.frame = frame
+    }
+
+    /// Picks where the row would go: after every other movable row whose
+    /// middle, where it is drawn now, lies above the snapshot's middle. As rows
+    /// make room they move away from the snapshot, so it must travel past a
+    /// row's middle to swap with it, and back past it to swap again.
+    fileprivate func retargetRowMove(_ session: SwiftGridRowMoveSession) {
+        let layout = sgCollectionViewLayout!
+        let section = session.section
+        let rowCount = numberOfRowsInSection(section)
+        let frozenRowCount = layout.frozenRowCount(inSection: section)
+        let offsets = layout.displayedRowOffsets(inSection: section)
+        let snapshotMiddle = convert(CGPoint(x: 0, y: session.snapshot.frame.midY), to: collectionView).y - layout.rowsTop(inSection: section)
+
+        var proposed = 0
+
+        for position in 0..<rowCount where layout.row(displayedAt: position, inSection: section) != session.row {
+            if (offsets[position] + offsets[position + 1]) / 2 < snapshotMiddle {
+                proposed += 1
+            }
+        }
+
+        proposed = min(max(proposed, frozenRowCount), rowCount - 1)
+
+        var target = proposed
+
+        if let delegate {
+            let targetPath = delegate.dataGridView(
+                self, targetIndexPathForMoveFromRowAt: rowIndexPath(session.row, inSection: section),
+                toProposedIndexPath: rowIndexPath(proposed, inSection: section))
+
+            // Moves stay in their section, clear of its frozen rows.
+            guard targetPath.sgSection == section, targetPath.sgRow >= frozenRowCount, targetPath.sgRow < rowCount else {
+
+                return
+            }
+
+            target = targetPath.sgRow
+        }
+
+        guard target != layout.rowMove?.destination else {
+
+            return
+        }
+
+        collectionView.performBatchUpdates {
+            layout.rowMove?.destination = target
+        }
+    }
+
+    /// Scrolls while the touch is near the top or bottom of the rows, faster
+    /// the closer it gets to the edge.
+    @objc internal func autoScrollRowMove(_ displayLink: CADisplayLink) {
+        guard let session = sgRowMoveSession else {
+            displayLink.invalidate()
+
+            return
+        }
+
+        let layout = sgCollectionViewLayout!
+        let area = collectionView.frame.inset(by: collectionView.adjustedContentInset)
+        let top = area.minY + layout.pinnedGridHeaderHeight
+        let bottom = area.maxY - layout.pinnedGridFooterHeight
+        let zone = min(60, (bottom - top) / 4)
+        let speed: CGFloat
+
+        if session.touchY < top + zone {
+            speed = -(1 - max(session.touchY - top, 0) / zone)
+        } else if session.touchY > bottom - zone {
+            speed = 1 - max(bottom - session.touchY, 0) / zone
+        } else {
+
+            return
+        }
+
+        // Scroll no further than brings the row's section to the edge: the row
+        // cannot leave it.
+        let section = session.section
+        let offsets = layout.displayedRowOffsets(inSection: section)
+        let rowsTop = layout.rowsTop(inSection: section)
+        let sectionTop = rowsTop + offsets[layout.frozenRowCount(inSection: section)]
+        let sectionBottom = rowsTop + offsets[offsets.count - 1]
+        let inset = collectionView.adjustedContentInset
+        let currentY = collectionView.contentOffset.y
+        let minOffsetY = max(-inset.top, min(sectionTop - (top - collectionView.frame.minY), currentY))
+        let maxOffsetY = min(
+            max(-inset.top, collectionView.contentSize.height + inset.bottom - collectionView.bounds.height),
+            max(sectionBottom - (bottom - collectionView.frame.minY), currentY))
+        let step = speed * 900 * CGFloat(displayLink.targetTimestamp - displayLink.timestamp)
+        let offsetY = min(max(currentY + step, minOffsetY), maxOffsetY)
+
+        guard offsetY != collectionView.contentOffset.y else {
+
+            return
+        }
+
+        collectionView.contentOffset.y = offsetY
+        retargetRowMove(session)
+    }
+
+    /// Drops the row where it is headed, or, cancelled, back where it started.
+    func endRowMove(cancelled: Bool) {
+        guard let session = sgRowMoveSession else {
+
+            return
+        }
+
+        sgRowMoveSession = nil
+        session.displayLink?.invalidate()
+
+        let layout = sgCollectionViewLayout!
+        let section = session.section
+        let source = session.row
+
+        if cancelled, layout.rowMove?.destination != source {
+            collectionView.performBatchUpdates {
+                layout.rowMove?.destination = source
+            }
+        }
+
+        let destination = layout.rowMove?.destination ?? source
+        let landing = layout.layoutAttributesForItem(at: IndexPath(item: source * sgColumnCount, section: section))!.frame
+        let visible = collectionView.bounds
+        let landingFrame = convert(CGRect(x: visible.minX, y: landing.minY, width: visible.width, height: landing.height), from: collectionView)
+        UIView.animate(
+            withDuration: 0.25,
+            animations: {
+                session.snapshot.frame = landingFrame
+                session.snapshot.layer.shadowOpacity = 0
+                session.snapshot.alpha = 1
+            },
+            completion: { _ in
+                self.finishRowMove(inSection: section, from: source, to: destination)
+                session.snapshot.removeFromSuperview()
+            })
+    }
+
+    /// Moves the row in the data source and shows the rows in their new order,
+    /// selection following them.
+    fileprivate func finishRowMove(inSection section: Int, from source: Int, to destination: Int) {
+        let layout = sgCollectionViewLayout!
+
+        // A reload may already have dropped the move.
+        guard layout.rowMove?.section == section, layout.rowMove?.row == source else {
+
+            return
+        }
+
+        let sourcePath = rowIndexPath(source, inSection: section)
+        let destinationPath = rowIndexPath(destination, inSection: section)
+
+        guard source != destination else {
+            layout.rowMove = nil
+            delegate?.dataGridView(self, didEndMovingRowAt: sourcePath, to: sourcePath)
+
+            return
+        }
+
+        let columns = sgColumnCount
+        let rows = min(source, destination)...max(source, destination)
+        let selected = (collectionView.indexPathsForSelectedItems ?? []).filter { $0.section == section && rows.contains($0.item / columns) }
+        let reselected = selected.map {
+            IndexPath(item: layout.displayedRow($0.item / columns, inSection: section) * columns + $0.item % columns, section: section)
+        }
+
+        for indexPath in selected {
+            collectionView.deselectItem(at: indexPath, animated: false)
+        }
+
+        dataSource?.dataGridView(self, moveRowAt: sourcePath, to: destinationPath)
+
+        // Rows may differ in height, so their offsets are rebuilt.
+        layout.rowMove = nil
+        layout.resetCachedParameters(false)
+
+        let items = rows.flatMap { row in (0..<columns).map { IndexPath(item: row * columns + $0, section: section) } }
+
+        UIView.performWithoutAnimation {
+            collectionView.reloadItems(at: items)
+        }
+
+        for indexPath in reselected {
+            collectionView.selectItem(at: indexPath, animated: false, scrollPosition: [])
+        }
+
+        delegate?.dataGridView(self, didEndMovingRowAt: sourcePath, to: destinationPath)
+    }
+
+    /// Ends a move at once, leaving the row where it started, when the rows it
+    /// was moving among may have changed.
+    fileprivate func abandonRowMove() {
+        guard let session = sgRowMoveSession else {
+            sgCollectionViewLayout.rowMove = nil
+
+            return
+        }
+
+        sgRowMoveSession = nil
+        session.displayLink?.invalidate()
+        session.snapshot.removeFromSuperview()
+        sgCollectionViewLayout.rowMove = nil
+
+        // Cancel the touch, so the recognizer starts afresh.
+        sgRowMoveRecognizer.isEnabled = false
+        sgRowMoveRecognizer.isEnabled = isReorderingRows
+
+        delegate?.dataGridView(
+            self, didEndMovingRowAt: rowIndexPath(session.row, inSection: session.section), to: rowIndexPath(session.row, inSection: session.section))
     }
 
     // MARK: - SwiftGridReusableViewDelegate Methods
@@ -1894,4 +2226,26 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
         delegate?.dataGridView(self, didDeselectCellAtIndexPath: convertedPath)
     }
 
+}
+
+/// A row being moved: what was lifted, the snapshot following the touch, and
+/// the display link that scrolls near the edges.
+@MainActor
+final class SwiftGridRowMoveSession {
+    let section: Int
+    let row: Int
+    let snapshot: UIView
+    /// From the snapshot's top to the touch, in the grid's coordinates.
+    let touchOffset: CGFloat
+    /// The touch, in the grid's coordinates.
+    var touchY: CGFloat
+    var displayLink: CADisplayLink?
+
+    init(section: Int, row: Int, snapshot: UIView, touchOffset: CGFloat, touchY: CGFloat) {
+        self.section = section
+        self.row = row
+        self.snapshot = snapshot
+        self.touchOffset = touchOffset
+        self.touchY = touchY
+    }
 }
