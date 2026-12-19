@@ -38,6 +38,20 @@ final class SGMockGeometryDataSource: SwiftGridViewDataSource {
     var sectionFooterSpans: [Int: SwiftGridSpan] = [:]
     var gridFooterSpan: SwiftGridSpan = .perColumn
 
+    /// Whether rows can move; frozen ones never do, whatever this says.
+    var rowsCanMove = false
+    /// Moves the grid reported, in order.
+    private(set) var moves: [(from: IndexPath, to: IndexPath)] = []
+
+    func dataGridView(_ dataGridView: SwiftGridView, canMoveRowAt indexPath: IndexPath) -> Bool {
+
+        return self.rowsCanMove
+    }
+
+    func dataGridView(_ dataGridView: SwiftGridView, moveRowAt sourceIndexPath: IndexPath, to destinationIndexPath: IndexPath) {
+        self.moves.append((sourceIndexPath, destinationIndexPath))
+    }
+
     /// Columns the grid asked for views of, by element kind and section.
     private(set) var requestedColumns: [String: [Int: Set<Int>]] = [:]
 
@@ -138,6 +152,28 @@ final class SGMockGeometryDelegate: SwiftGridViewDelegate {
     var gridFooterHeight: CGFloat = 30
     var sectionHeaderHeight: CGFloat = 25
     var sectionFooterHeight: CGFloat = 20
+
+    /// Redirects row move targets when set; otherwise the proposed one is used.
+    var moveTarget: ((_ source: IndexPath, _ proposed: IndexPath) -> IndexPath)?
+    /// Row move callbacks, in order: `"begin 0-2"` and `"end 0-2 0-5"`, as section-row.
+    private(set) var rowMoveEvents: [String] = []
+
+    private func describe(_ indexPath: IndexPath) -> String { "\(indexPath.sgSection)-\(indexPath.sgRow)" }
+
+    func dataGridView(
+        _ dataGridView: SwiftGridView, targetIndexPathForMoveFromRowAt sourceIndexPath: IndexPath, toProposedIndexPath proposedIndexPath: IndexPath
+    ) -> IndexPath {
+
+        return self.moveTarget?(sourceIndexPath, proposedIndexPath) ?? proposedIndexPath
+    }
+
+    func dataGridView(_ dataGridView: SwiftGridView, didBeginMovingRowAt indexPath: IndexPath) {
+        self.rowMoveEvents.append("begin \(self.describe(indexPath))")
+    }
+
+    func dataGridView(_ dataGridView: SwiftGridView, didEndMovingRowAt sourceIndexPath: IndexPath, to destinationIndexPath: IndexPath) {
+        self.rowMoveEvents.append("end \(self.describe(sourceIndexPath)) \(self.describe(destinationIndexPath))")
+    }
 
     /// When true, every context menu request gets `menuConfiguration`.
     var offersContextMenus = false

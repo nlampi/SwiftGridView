@@ -268,11 +268,60 @@ public protocol SwiftGridViewDelegate: AnyObject {
      - Parameter scale: The zoom scale settled on.
      */
     func dataGridView(_ dataGridView: SwiftGridView, didEndZoomingAtScale scale: CGFloat)
+
+    // MARK: Moving Rows
+
+    /**
+     Asks where a row being moved should go, given where the user is dragging it. Return the proposed index path to
+     accept it, or another to redirect the drop: to keep a row among others of its kind, say. A target outside the
+     row's section, or among its frozen rows, is ignored and the row stays where it was last shown.
+
+     Defaults to the proposed index path.
+
+     - Parameter dataGridView: The swift grid view instance.
+     - Parameter sourceIndexPath: Swift Grid index path of the row being moved, with column 0.
+     - Parameter proposedIndexPath: Swift Grid index path the row would move to, with column 0.
+     - Returns: The index path the row should move to.
+     */
+    func dataGridView(
+        _ dataGridView: SwiftGridView, targetIndexPathForMoveFromRowAt sourceIndexPath: IndexPath, toProposedIndexPath proposedIndexPath: IndexPath
+    ) -> IndexPath
+
+    /**
+     Called when the user lifts a row to move it.
+
+     - Parameter dataGridView: The swift grid view instance.
+     - Parameter indexPath: Swift Grid index path of the row, with column 0.
+     */
+    func dataGridView(_ dataGridView: SwiftGridView, didBeginMovingRowAt indexPath: IndexPath)
+
+    /**
+     Called when the user drops a row, once the data source has moved it and the grid shows it in its new place. When
+     the move is cancelled, or the row is dropped where it started, the two index paths are the same and the data
+     source was not told.
+
+     - Parameter dataGridView: The swift grid view instance.
+     - Parameter sourceIndexPath: Swift Grid index path of the row before the move, with column 0.
+     - Parameter destinationIndexPath: Swift Grid index path of the row after the move, with column 0.
+     */
+    func dataGridView(_ dataGridView: SwiftGridView, didEndMovingRowAt sourceIndexPath: IndexPath, to destinationIndexPath: IndexPath)
 }
 
 // MARK: - Default Implementations
 
 extension SwiftGridViewDelegate {
+
+    public func dataGridView(
+        _ dataGridView: SwiftGridView, targetIndexPathForMoveFromRowAt sourceIndexPath: IndexPath, toProposedIndexPath proposedIndexPath: IndexPath
+    ) -> IndexPath {
+        return proposedIndexPath
+    }
+
+    public func dataGridView(_ dataGridView: SwiftGridView, didBeginMovingRowAt indexPath: IndexPath) {
+    }
+
+    public func dataGridView(_ dataGridView: SwiftGridView, didEndMovingRowAt sourceIndexPath: IndexPath, to destinationIndexPath: IndexPath) {
+    }
 
     public func heightForGridHeaderInDataGridView(_ dataGridView: SwiftGridView) -> CGFloat {
         return 0

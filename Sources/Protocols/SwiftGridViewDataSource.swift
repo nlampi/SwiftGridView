@@ -199,11 +199,47 @@ public protocol SwiftGridViewDataSource: AnyObject {
      - Returns: View that has been dequeued and of `SwiftGridReusableView` type.
      */
     func dataGridView(_ dataGridView: SwiftGridView, sectionFooterCellAtIndexPath indexPath: IndexPath) -> SwiftGridReusableView
+
+    // MARK: Moving Rows
+
+    /**
+     Whether the user can move a row while ``SwiftGridView/isReorderingRows`` is on. Frozen rows never move, whatever
+     this returns.
+
+     Defaults to `false`: implement it, with `dataGridView(_:moveRowAt:to:)`, to let rows move.
+
+     - Parameter dataGridView: The swift grid view instance.
+     - Parameter indexPath: Swift Grid index path of the row, with column 0.
+     - Returns: Whether the row can move.
+     */
+    func dataGridView(_ dataGridView: SwiftGridView, canMoveRowAt indexPath: IndexPath) -> Bool
+
+    /**
+     Tells the data source the user moved a row, so it can move the row in its model. The grid then shows the row
+     at its new place, asking for the cells of every row between the two again.
+
+     Moves stay within a section for now, but the index paths carry their section so that moves between sections
+     can follow without a new method.
+
+     Defaults to doing nothing.
+
+     - Parameter dataGridView: The swift grid view instance.
+     - Parameter sourceIndexPath: Swift Grid index path of the row before the move, with column 0.
+     - Parameter destinationIndexPath: Swift Grid index path of the row after the move, with column 0.
+     */
+    func dataGridView(_ dataGridView: SwiftGridView, moveRowAt sourceIndexPath: IndexPath, to destinationIndexPath: IndexPath)
 }
 
 // MARK: - Default Implementations
 
 extension SwiftGridViewDataSource {
+
+    public func dataGridView(_ dataGridView: SwiftGridView, canMoveRowAt indexPath: IndexPath) -> Bool {
+        return false
+    }
+
+    public func dataGridView(_ dataGridView: SwiftGridView, moveRowAt sourceIndexPath: IndexPath, to destinationIndexPath: IndexPath) {
+    }
 
     public func columnGroupingsForDataGridView(_ dataGridView: SwiftGridView) -> [[Int]] {
         return []
