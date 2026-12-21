@@ -13,7 +13,7 @@ Issue [#22](https://github.com/nlampi/SwiftGridView/issues/22) asks for a rectan
 
 **Tap, then handles.** In range mode a tap on a cell selects that cell alone and shows two round handles, at the range's top-left and bottom-right corners. Dragging a handle moves that corner while the opposite one stays put, with auto-scroll near the grid's edges. A plain drag still scrolls, and touch and hold keeps showing context menus or moving rows, so no gesture changes meaning. With a pointer on iPad, a drag across cells or a shift-click stretches the range as well. The app can set `selectedRange` itself, and the delegate hears every change in `dataGridView(_:didChangeSelectedRange:)`.
 
-**One section, ready for more.** A range stays within the section it starts in; a handle dragged past the section's edge stops at its first or last row. `SwiftGridSelectionRange` stores its two corners as full Swift Grid index paths, so ranges across sections can follow without changing the API.
+**One section, ready for more.** (Superseded by [ADR 0008](0008-ranges-across-sections-and-headers.md), which lets ranges span sections.) A range stays within the section it starts in; a handle dragged past the section's edge stops at its first or last row. `SwiftGridSelectionRange` stores its two corners as full Swift Grid index paths, so ranges across sections can follow without changing the API.
 
 **Drawn by the cells.** The range is not one overlay view on top of the grid. An overlay would have to be cut into four pieces (the frozen corner, the frozen rows, the frozen columns and the rest) and kept under pinned headers and footers as the grid scrolls, which is the hard part the roadmap warned of. Instead:
 

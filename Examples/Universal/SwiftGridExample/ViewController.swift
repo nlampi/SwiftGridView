@@ -89,6 +89,9 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
         self.dataGridView.allowsSelection = true
         self.dataGridView.allowsMultipleSelection = true
         self.dataGridView.rowSelectionEnabled = true
+        // In range mode, a tap on the frozen first column selects the whole
+        // row, as a column header selects its column.
+        self.dataGridView.selectsRowsFromFrozenColumns = true
         self.dataGridView.isDirectionalLockEnabled = false
         self.dataGridView.bounces = true
         self.dataGridView.stickySectionHeaders = true
@@ -492,7 +495,7 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
                 return false
             }
 
-            if let range = dataGridView.selectedRange, range.count > 1, range.contains(indexPath) {
+            if let range = dataGridView.selectedRange, !range.isSingleCell, range.contains(indexPath) {
                 UIPasteboard.general.string = self.text(of: range)
             } else {
                 UIPasteboard.general.string = self.cellText(at: indexPath)
@@ -729,7 +732,8 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
             return
         }
 
-        NSLog("Selected range: section \(range.section), rows \(range.rows), columns \(range.columns), \(range.count) cells")
+        NSLog(
+            "Selected range: from \(range.topLeft) to \(range.bottomRight), columns \(range.columns), \(dataGridView.numberOfCells(in: range)) cells")
     }
 
     // Once the user lets go of a range of several cells, offer to copy it in an
@@ -737,7 +741,7 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
     func dataGridView(_ dataGridView: SwiftGridView, didFinishSelectingRange range: SwiftGridSelectionRange) {
         // VoiceOver users stretch a range a cell at a time, each step a finished
         // selection: a menu after every one would take their focus.
-        guard #available(iOS 16.0, *), !UIAccessibility.isVoiceOverRunning, range.count > 1,
+        guard #available(iOS 16.0, *), !UIAccessibility.isVoiceOverRunning, !range.isSingleCell,
             let editMenu = self.rangeEditMenu as? UIEditMenuInteraction,
             let rect = dataGridView.rectForSelectedRange()
         else {
@@ -749,11 +753,14 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
         editMenu.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: CGPoint(x: anchor.midX, y: anchor.minY)))
     }
 
-    /// The range's cells as text, a line per row and a tab between columns.
+    /// The range's cells as text, a line per row and a tab between columns,
+    /// through every section it reaches.
     private func text(of range: SwiftGridSelectionRange) -> String {
 
-        return range.rows.map { row in
-            range.columns.map { self.cellText(at: IndexPath(forSGRow: row, atColumn: $0, inSection: range.section)) }.joined(separator: "\t")
+        return range.sections.flatMap { section in
+            (self.dataGridView.rows(of: range, inSection: section).map(Array.init) ?? []).map { row in
+                range.columns.map { self.cellText(at: IndexPath(forSGRow: row, atColumn: $0, inSection: section)) }.joined(separator: "\t")
+            }
         }.joined(separator: "\n")
     }
 
@@ -824,12 +831,13 @@ class ViewController: UIViewController, SwiftGridViewDataSource, SwiftGridViewDe
 
         // A cell in the selected range offers actions on the whole range, and
         // the grid lifts the range in the preview.
-        if let range = dataGridView.selectedRange, range.count > 1, range.contains(indexPath) {
+        if let range = dataGridView.selectedRange, !range.isSingleCell, range.contains(indexPath) {
             let rangeText = self.text(of: range)
+            let count = dataGridView.numberOfCells(in: range)
 
             return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
                 UIMenu(
-                    title: "\(range.count) cells",
+                    title: "\(count) cells",
                     children: [
                         UIAction(title: "Copy", image: UIImage(systemName: "doc.on.doc")) { _ in
                             UIPasteboard.general.string = rangeText
@@ -947,9 +955,10 @@ extension ViewController: UIEditMenuInteractionDelegate {
         }
 
         let rangeText = self.text(of: range)
+        let count = self.dataGridView.numberOfCells(in: range)
 
         return UIMenu(children: [
-            UIAction(title: "Copy \(range.count) Cells") { _ in
+            UIAction(title: "Copy \(count) Cells") { _ in
                 UIPasteboard.general.string = rangeText
             }
         ])

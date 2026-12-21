@@ -27,30 +27,34 @@ public enum SwiftGridSelectionMode: Sendable {
     /// ``SwiftGridView/rowSelectionEnabled``. The default.
     case cells
     /// A tap selects a cell and shows handles at the corners of the selection;
-    /// dragging a handle stretches it into a rectangular range of cells within
-    /// the section, reported by ``SwiftGridView/selectedRange``.
+    /// dragging a handle stretches it into a rectangular range of cells, across
+    /// sections if need be, reported by ``SwiftGridView/selectedRange``.
     case range
 }
 
 /**
- A rectangular range of cells in one section of a ``SwiftGridView``, from an
- anchor cell to an end cell.
+ A rectangular range of cells in a ``SwiftGridView``, from an anchor cell to an end cell.
 
- The anchor is where the range started; stretching the range moves its end
- while the anchor stays put. Either may be the top-left corner: ``rows`` and
- ``columns`` give the range in order. Both are Swift Grid index paths, made with
- `IndexPath(forSGRow:atColumn:inSection:)`.
+ The anchor is where the range started; stretching the range moves its end while the anchor stays put. Either may be
+ the top-left corner: ``topLeft``, ``bottomRight``, ``sections`` and ``columns`` give the range in order. Both are
+ Swift Grid index paths, made with `IndexPath(forSGRow:atColumn:inSection:)`.
+
+ The two corners may be in different sections. The range then covers the cells whose section and row lie between
+ its top and bottom corners, in its columns, taking sections in order and rows in order within each: from the top
+ corner's row to the end of its section, every row of the sections between, and the bottom section's rows up to the
+ bottom corner. Section headers and footers between them aren't part of it. How many cells that is depends on the
+ rows in each section, which the grid knows: ask it with ``SwiftGridView/numberOfCells(in:)``,
+ ``SwiftGridView/indexPaths(in:)`` and ``SwiftGridView/rows(of:inSection:)``.
  */
 public struct SwiftGridSelectionRange: Hashable, Sendable {
     /// The cell the range started from.
     public let anchor: IndexPath
+
     /// The cell at the corner opposite the anchor.
     public let end: IndexPath
 
-    /// A range from `anchor` to `end`, which must be in the same section.
+    /// A range from `anchor` to `end`, in the same section or different ones.
     public init(anchor: IndexPath, end: IndexPath) {
-        precondition(anchor.sgSection == end.sgSection, "A range stays within one section.")
-
         self.anchor = anchor
         self.end = end
     }
@@ -60,16 +64,16 @@ public struct SwiftGridSelectionRange: Hashable, Sendable {
         self.init(anchor: cell, end: cell)
     }
 
-    /// The section the range is in.
-    public var section: Int {
+    /// Whether the anchor's row comes after the end's, taking sections first.
+    private var anchorIsBelowEnd: Bool {
 
-        return anchor.sgSection
+        return (anchor.sgSection, anchor.sgRow) > (end.sgSection, end.sgRow)
     }
 
-    /// The rows the range covers, top to bottom.
-    public var rows: ClosedRange<Int> {
+    /// The sections the range reaches, top to bottom.
+    public var sections: ClosedRange<Int> {
 
-        return min(anchor.sgRow, end.sgRow)...max(anchor.sgRow, end.sgRow)
+        return min(anchor.sgSection, end.sgSection)...max(anchor.sgSection, end.sgSection)
     }
 
     /// The columns the range covers, left to right.
@@ -78,34 +82,69 @@ public struct SwiftGridSelectionRange: Hashable, Sendable {
         return min(anchor.sgColumn, end.sgColumn)...max(anchor.sgColumn, end.sgColumn)
     }
 
-    /// The range's top-left cell.
+    /// The range's top-left cell: in its first row, in the top section.
     public var topLeft: IndexPath {
+        let top = anchorIsBelowEnd ? end : anchor
 
-        return IndexPath(forSGRow: rows.lowerBound, atColumn: columns.lowerBound, inSection: section)
+        return IndexPath(forSGRow: top.sgRow, atColumn: columns.lowerBound, inSection: top.sgSection)
     }
 
-    /// The range's bottom-right cell.
+    /// The range's bottom-right cell: in its last row, in the bottom section.
     public var bottomRight: IndexPath {
+        let bottom = anchorIsBelowEnd ? anchor : end
 
-        return IndexPath(forSGRow: rows.upperBound, atColumn: columns.upperBound, inSection: section)
+        return IndexPath(forSGRow: bottom.sgRow, atColumn: columns.upperBound, inSection: bottom.sgSection)
     }
 
-    /// The number of cells in the range.
-    public var count: Int {
+    /// Whether the range is a single cell.
+    public var isSingleCell: Bool {
 
-        return rows.count * columns.count
+        return anchor == end
     }
 
     /// Whether the range covers a cell.
     public func contains(_ indexPath: IndexPath) -> Bool {
+        let position = (indexPath.sgSection, indexPath.sgRow)
+        let top = topLeft
+        let bottom = bottomRight
 
-        return indexPath.sgSection == section && rows.contains(indexPath.sgRow) && columns.contains(indexPath.sgColumn)
+        return columns.contains(indexPath.sgColumn) && position >= (top.sgSection, top.sgRow) && position <= (bottom.sgSection, bottom.sgRow)
     }
 
-    /// The range's cells, row by row, left to right.
-    public var indexPaths: [IndexPath] {
+    // MARK: Within One Section
 
-        return rows.flatMap { row in columns.map { IndexPath(forSGRow: row, atColumn: $0, inSection: section) } }
+    /// The section the range is in, for a range within one section; across
+    /// sections, the top one.
+    @available(*, deprecated, message: "A range can span sections: use sections.")
+    public var section: Int {
+
+        return topLeft.sgSection
+    }
+
+    /// The rows the range covers, top to bottom, for a range within one
+    /// section. Across sections these numbers mix two sections' rows.
+    @available(*, deprecated, message: "A range can span sections: use SwiftGridView.rows(of:inSection:).")
+    public var rows: ClosedRange<Int> {
+
+        return min(anchor.sgRow, end.sgRow)...max(anchor.sgRow, end.sgRow)
+    }
+
+    /// The number of cells in the range, for a range within one section.
+    @available(*, deprecated, message: "A range can span sections: use SwiftGridView.numberOfCells(in:).")
+    public var count: Int {
+
+        return (min(anchor.sgRow, end.sgRow)...max(anchor.sgRow, end.sgRow)).count * columns.count
+    }
+
+    /// The range's cells, row by row, left to right, for a range within one
+    /// section.
+    @available(*, deprecated, message: "A range can span sections: use SwiftGridView.indexPaths(in:).")
+    public var indexPaths: [IndexPath] {
+        let section = topLeft.sgSection
+
+        return (min(anchor.sgRow, end.sgRow)...max(anchor.sgRow, end.sgRow)).flatMap { row in
+            columns.map { IndexPath(forSGRow: row, atColumn: $0, inSection: section) }
+        }
     }
 }
 

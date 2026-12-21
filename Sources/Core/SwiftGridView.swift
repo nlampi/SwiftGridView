@@ -278,8 +278,10 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
      `allowsMultipleSelection` and `rowSelectionEnabled` say.
 
      In ``SwiftGridSelectionMode/range`` mode a tap selects a cell and shows a handle at its top-left and bottom-right
-     corners; dragging a handle stretches the selection into a range of cells within the section, scrolling near the
-     grid's edges. With a pointer on iPad, a click and drag selects a range and a shift-click stretches it. The range,
+     corners; dragging a handle stretches the selection into a range of cells, across sections if need be, scrolling
+     near the grid's edges. With a pointer on iPad, a click and drag selects a range and a shift-click stretches it. A
+     tap on a column header selects the whole column, as ``selectsColumnsFromHeaders`` says, and with
+     ``selectsRowsFromFrozenColumns`` a tap on a frozen cell selects its row. The range,
      reported by ``selectedRange``, is the selection: no cell is selected one by one, `indexPathsForSelectedItems` is
      empty, and `allowsMultipleSelection` and `rowSelectionEnabled` don't apply. `allowsSelection` still turns taps
      off, and ``SwiftGridViewDelegate/dataGridView(_:didSelectCellAtIndexPath:)`` still reports the tapped cell.
@@ -328,6 +330,21 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
         return sgRangeDragSession != nil
     }
 
+    /// Whether, in ``SwiftGridSelectionMode/range`` mode, a tap on a grid
+    /// header selects its column through every section, and on a grouped
+    /// header its columns. With a pointer, a shift-click stretches the range to
+    /// the header's columns. On by default; the delegate still hears the tap.
+    /// A header learns its columns are selected through
+    /// ``SwiftGridReusableView/isInSelectedRange``.
+    open var selectsColumnsFromHeaders: Bool = true
+
+    /// Whether, in ``SwiftGridSelectionMode/range`` mode, a tap on a cell in a
+    /// frozen column selects its whole row, and with a pointer a shift-click
+    /// stretches the range over the rows between, across sections if need be.
+    /// Off by default, when such a tap selects the one cell. Does nothing
+    /// without frozen columns.
+    open var selectsRowsFromFrozenColumns: Bool = false
+
     /// How the selected range and its handles are drawn: their colors, the
     /// border's width and the handles' size. By default they follow the grid's
     /// `tintColor`.
@@ -344,9 +361,10 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
     /**
      The range of cells selected in ``SwiftGridSelectionMode/range`` mode, or nil if none is.
 
-     Set it to select a range from code. A range reaching past the grid's rows or columns is cut back to fit, and one
-     in a section with no cells clears the selection, as does one set before the grid has a data source and its
-     data. Setting it in ``SwiftGridSelectionMode/cells`` mode does nothing. Moving a row with
+     Set it to select a range from code: ``rangeForColumns(_:)`` and ``rangeForRows(from:through:)`` make whole
+     columns and rows. A range may span sections. A range reaching past the grid's rows or columns is cut back to fit,
+     and one with a corner in a section with no cells clears the selection, as does one set before the grid has a
+     data source and its data. Setting it in ``SwiftGridSelectionMode/cells`` mode does nothing. Moving a row with
      ``SwiftGridView/SwiftGridView/isReorderingRows`` clears a range over any of the rows it shifts. The delegate hears every change in ``SwiftGridViewDelegate/dataGridView(_:didChangeSelectedRange:)``.
      */
     open var selectedRange: SwiftGridSelectionRange? {
@@ -362,6 +380,96 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
 
             changeSelectedRange(to: newValue)
         }
+    }
+
+    /**
+     The rows a range covers in one of its sections.
+
+     - Parameter range: A range, perhaps spanning sections.
+     - Parameter section: The section to look in.
+     - Returns: The rows, top to bottom, or nil if the range doesn't reach the section or it has no rows.
+     */
+    open func rows(of range: SwiftGridSelectionRange, inSection section: Int) -> ClosedRange<Int>? {
+        guard dataSource != nil, range.sections.contains(section), section >= 0, section < sgSectionCount else {
+
+            return nil
+        }
+
+        let rowCount = numberOfRowsInSection(section)
+        let top = range.topLeft
+        let bottom = range.bottomRight
+        let first = section == top.sgSection ? max(top.sgRow, 0) : 0
+        let last = section == bottom.sgSection ? min(bottom.sgRow, rowCount - 1) : rowCount - 1
+
+        return first <= last ? first...last : nil
+    }
+
+    /// The number of cells a range covers, through every section it reaches.
+    open func numberOfCells(in range: SwiftGridSelectionRange) -> Int {
+
+        return range.sections.reduce(0) { total, section in total + (rows(of: range, inSection: section)?.count ?? 0) * range.columns.count }
+    }
+
+    /// The cells a range covers, section by section, row by row, left to right.
+    open func indexPaths(in range: SwiftGridSelectionRange) -> [IndexPath] {
+
+        return range.sections.flatMap { section in
+            (rows(of: range, inSection: section).map(Array.init) ?? []).flatMap { row in
+                range.columns.map { IndexPath(forSGRow: row, atColumn: $0, inSection: section) }
+            }
+        }
+    }
+
+    /**
+     A range covering whole columns: every row of every section, from the first section with cells to the last.
+
+     - Parameter columns: The columns, cut back to the grid's.
+     - Returns: The range, or nil if the grid has no cells.
+     */
+    open func rangeForColumns(_ columns: ClosedRange<Int>) -> SwiftGridSelectionRange? {
+
+        return columnRange(from: columns.lowerBound, to: columns.upperBound)
+    }
+
+    /**
+     A range covering whole rows, every column of them, from one row to another, across sections if need be.
+
+     - Parameter first: The first row's Swift Grid index path; its column doesn't matter.
+     - Parameter last: The last row's, which may come before `first`.
+     - Returns: The range, anchored on `first`, or nil if the grid has no columns.
+     */
+    open func rangeForRows(from first: IndexPath, through last: IndexPath) -> SwiftGridSelectionRange? {
+        guard dataSource != nil, sgColumnCount > 0 else {
+
+            return nil
+        }
+
+        let lastColumn = sgColumnCount - 1
+        let anchor = IndexPath(forSGRow: first.sgRow, atColumn: 0, inSection: first.sgSection)
+        let end = IndexPath(forSGRow: last.sgRow, atColumn: lastColumn, inSection: last.sgSection)
+        let isBackward = (last.sgSection, last.sgRow) < (first.sgSection, first.sgRow)
+
+        return isBackward
+            ? SwiftGridSelectionRange(
+                anchor: IndexPath(forSGRow: first.sgRow, atColumn: lastColumn, inSection: first.sgSection),
+                end: IndexPath(forSGRow: last.sgRow, atColumn: 0, inSection: last.sgSection))
+            : SwiftGridSelectionRange(anchor: anchor, end: end)
+    }
+
+    /// Whole columns from one column to another, anchored on the first.
+    fileprivate func columnRange(from anchorColumn: Int, to endColumn: Int) -> SwiftGridSelectionRange? {
+        guard dataSource != nil, let rows = sgCollectionViewLayout.firstAndLastRows else {
+
+            return nil
+        }
+
+        let lastColumn = sgColumnCount - 1
+        let anchorColumn = min(max(anchorColumn, 0), lastColumn)
+        let endColumn = min(max(endColumn, 0), lastColumn)
+
+        return SwiftGridSelectionRange(
+            anchor: IndexPath(forSGRow: rows.first.sgRow, atColumn: anchorColumn, inSection: rows.first.sgSection),
+            end: IndexPath(forSGRow: rows.last.sgRow, atColumn: endColumn, inSection: rows.last.sgSection))
     }
 
     /// Array of `SwiftGridCell` for all visible cells.
@@ -1421,7 +1529,8 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
         if configuration != nil {
             sgContextMenuTarget = (attributes.representedElementCategory, attributes.representedElementKind, attributes.indexPath)
 
-            if attributes.representedElementCategory == .cell, let range = sgCollectionViewLayout.selectedRange, range.count > 1, range.contains(indexPath) {
+            if attributes.representedElementCategory == .cell, let range = sgCollectionViewLayout.selectedRange, !range.isSingleCell, range.contains(indexPath)
+            {
                 sgContextMenuRangeRect = rectForSelectedRange()
             }
         }
@@ -1723,9 +1832,10 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
     }
 
     /// The vertical offset to scroll to at `speed` for one frame, up to 900
-    /// points a second, and no further than brings a section's rows below its
-    /// frozen ones to the edge: what is dragged cannot leave the section.
-    fileprivate func autoScrolledOffsetY(speed: CGFloat, inSection section: Int, area: CGRect, displayLink: CADisplayLink) -> CGFloat {
+    /// points a second, and, given a section, no further than brings its rows
+    /// below its frozen ones to the edge: what is dragged cannot leave it.
+    /// Without one, within the content.
+    fileprivate func autoScrolledOffsetY(speed: CGFloat, inSection section: Int?, area: CGRect, displayLink: CADisplayLink) -> CGFloat {
         let currentY = collectionView.contentOffset.y
 
         guard speed != 0 else {
@@ -1733,17 +1843,24 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
             return currentY
         }
 
+        let inset = collectionView.adjustedContentInset
+        let step = speed * 900 * CGFloat(displayLink.targetTimestamp - displayLink.timestamp)
+
+        guard let section else {
+            let maxOffsetY = max(-inset.top, collectionView.contentSize.height + inset.bottom - collectionView.bounds.height)
+
+            return min(max(currentY + step, -inset.top), maxOffsetY)
+        }
+
         let layout = sgCollectionViewLayout!
         let offsets = layout.displayedRowOffsets(inSection: section)
         let rowsTop = layout.rowsTop(inSection: section)
         let sectionTop = rowsTop + offsets[layout.frozenRowCount(inSection: section)]
         let sectionBottom = rowsTop + offsets[offsets.count - 1]
-        let inset = collectionView.adjustedContentInset
         let minOffsetY = max(-inset.top, min(sectionTop - (area.minY - collectionView.frame.minY), currentY))
         let maxOffsetY = min(
             max(-inset.top, collectionView.contentSize.height + inset.bottom - collectionView.bounds.height),
             max(sectionBottom - (area.maxY - collectionView.frame.minY), currentY))
-        let step = speed * 900 * CGFloat(displayLink.targetTimestamp - displayLink.timestamp)
 
         return min(max(currentY + step, minOffsetY), maxOffsetY)
     }
@@ -1840,7 +1957,7 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
 
         // The rows between the two places now hold other data, so a range over
         // any of them no longer covers what the user chose.
-        if let range = sgCollectionViewLayout.selectedRange, range.section == section, range.rows.overlaps(rows) {
+        if let range = sgCollectionViewLayout.selectedRange, let covered = self.rows(of: range, inSection: section), covered.overlaps(rows) {
             changeSelectedRange(to: nil)
         }
 
@@ -1927,9 +2044,21 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
     /// or nil if it is already at the edge of the grid.
     fileprivate func steppedRange(_ range: SwiftGridSelectionRange, _ step: RangeStep) -> SwiftGridSelectionRange? {
         let end = range.end
-        let row = end.sgRow + (step == .down ? 1 : step == .up ? -1 : 0)
+        var section = end.sgSection
+        var row = end.sgRow + (step == .down ? 1 : step == .up ? -1 : 0)
         let column = end.sgColumn + (step == .right ? 1 : step == .left ? -1 : 0)
-        let stepped = SwiftGridSelectionRange(anchor: range.anchor, end: IndexPath(forSGRow: row, atColumn: column, inSection: end.sgSection))
+
+        // Past a section's first or last row, go on into the next section with
+        // rows, if there is one.
+        if row < 0, let previous = (0..<section).last(where: { numberOfRowsInSection($0) > 0 }) {
+            section = previous
+            row = numberOfRowsInSection(previous) - 1
+        } else if row >= numberOfRowsInSection(section), let next = (section + 1..<sgSectionCount).first(where: { numberOfRowsInSection($0) > 0 }) {
+            section = next
+            row = 0
+        }
+
+        let stepped = SwiftGridSelectionRange(anchor: range.anchor, end: IndexPath(forSGRow: row, atColumn: column, inSection: section))
 
         return fittedRange(stepped).flatMap { $0 == range ? nil : $0 }
     }
@@ -1972,16 +2101,24 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
         return String.localizedStringWithFormat(localized(key, count == 1 ? one : other), count)
     }
 
-    /// How VoiceOver describes a range: its size in rows and columns.
-    static func accessibilityDescription(of range: SwiftGridSelectionRange) -> String {
-        guard range.count > 1 else {
+    /// How VoiceOver describes a range: its size in rows, through every
+    /// section it reaches, and columns.
+    func accessibilityDescription(of range: SwiftGridSelectionRange) -> String {
+        let rowCount = range.sections.reduce(0) { $0 + (rows(of: range, inSection: $1)?.count ?? 0) }
+
+        return Self.accessibilityDescription(rows: rowCount, columns: range.columns.count)
+    }
+
+    /// How VoiceOver describes a range of so many rows and columns.
+    static func accessibilityDescription(rows rowCount: Int, columns columnCount: Int) -> String {
+        guard rowCount * columnCount > 1 else {
 
             return localized("OneCellSelected", "1 cell selected")
         }
 
-        let rows = localizedCount("Rows", range.rows.count, one: "%d row", other: "%d rows")
-        let columns = localizedCount("Columns", range.columns.count, one: "%d column", other: "%d columns")
-        let cells = localizedCount("Cells", range.count, one: "%d cell", other: "%d cells")
+        let rows = localizedCount("Rows", rowCount, one: "%d row", other: "%d rows")
+        let columns = localizedCount("Columns", columnCount, one: "%d column", other: "%d columns")
+        let cells = localizedCount("Cells", rowCount * columnCount, one: "%d cell", other: "%d cells")
 
         return String(format: localized("RangeSelected", "%1$@ by %2$@ selected, %3$@"), rows, columns, cells)
     }
@@ -1991,7 +2128,7 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
     fileprivate func announceSelectedRange(_ range: SwiftGridSelectionRange) {
         UIAccessibility.post(
             notification: .announcement,
-            argument: NSAttributedString(string: Self.accessibilityDescription(of: range), attributes: [.accessibilitySpeechQueueAnnouncement: true]))
+            argument: NSAttributedString(string: accessibilityDescription(of: range), attributes: [.accessibilitySpeechQueueAnnouncement: true]))
     }
 
     /// Scrolls just enough for a cell to show whole beside the frozen rows and
@@ -2038,32 +2175,43 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
         delegate?.dataGridView(self, didChangeSelectedRange: fitted)
     }
 
-    /// A range with its corners moved into the grid's rows and columns, or nil
-    /// if its section has no cells.
+    /// A range with its corners moved into their sections' rows and the
+    /// grid's columns, or nil if a corner's section has no cells.
     fileprivate func fittedRange(_ range: SwiftGridSelectionRange) -> SwiftGridSelectionRange? {
-        let section = range.section
-
-        guard dataSource != nil, section >= 0, section < collectionView.numberOfSections else {
+        guard dataSource != nil else {
 
             return nil
         }
 
-        let rowCount = numberOfRowsInSection(section)
+        let sectionCount = collectionView.numberOfSections
         let columnCount = sgColumnCount
 
-        guard rowCount > 0, columnCount > 0 else {
+        func fit(_ indexPath: IndexPath) -> IndexPath? {
+            let section = indexPath.sgSection
 
-            return nil
-        }
+            guard section >= 0, section < sectionCount, columnCount > 0 else {
 
-        func fit(_ indexPath: IndexPath) -> IndexPath {
+                return nil
+            }
+
+            let rowCount = numberOfRowsInSection(section)
+
+            guard rowCount > 0 else {
+
+                return nil
+            }
 
             return IndexPath(
                 forSGRow: min(max(indexPath.sgRow, 0), rowCount - 1), atColumn: min(max(indexPath.sgColumn, 0), columnCount - 1),
                 inSection: section)
         }
 
-        return SwiftGridSelectionRange(anchor: fit(range.anchor), end: fit(range.end))
+        guard let anchor = fit(range.anchor), let end = fit(range.end) else {
+
+            return nil
+        }
+
+        return SwiftGridSelectionRange(anchor: anchor, end: end)
     }
 
     /// The handle of the selected range within reach of a point in content
@@ -2079,7 +2227,8 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
         var nearest: (handle: Int, distance: CGFloat)?
 
         for handle in 0..<2 {
-            let attributes = sgCollectionViewLayout.layoutAttributesForRangeHandle(at: IndexPath(item: handle, section: range.section))
+            let corner = handle == 0 ? range.topLeft : range.bottomRight
+            let attributes = sgCollectionViewLayout.layoutAttributesForRangeHandle(at: IndexPath(item: handle, section: corner.sgSection))
 
             guard !attributes.isHidden else {
 
@@ -2163,6 +2312,8 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
         // range is only re-anchored once the drag changes which cells it covers,
         // so picking up a handle reports no change.
         var anchor: IndexPath?
+        // Whether the drag selects whole rows, having started on a frozen cell.
+        var wholeRows = false
 
         if let handle = rangeHandle(at: point), let range = sgCollectionViewLayout.selectedRange {
             anchor = handle == 0 ? range.bottomRight : range.topLeft
@@ -2172,10 +2323,12 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
                 offset = CGVector(dx: frame.midX - point.x, dy: frame.midY - point.y)
             }
         } else if let cell = indexPathForItem(at: point) {
-            if extending, let range = sgCollectionViewLayout.selectedRange, range.section == cell.sgSection {
-                changeSelectedRange(to: SwiftGridSelectionRange(anchor: range.anchor, end: cell))
+            wholeRows = selectsRowFromFrozenColumn(cell)
+
+            if extending, let range = sgCollectionViewLayout.selectedRange {
+                changeSelectedRange(to: wholeRows ? rangeForRows(from: range.anchor, through: cell) : SwiftGridSelectionRange(anchor: range.anchor, end: cell))
             } else {
-                changeSelectedRange(to: SwiftGridSelectionRange(cell: cell))
+                changeSelectedRange(to: wholeRows ? rangeForRows(from: cell, through: cell) : SwiftGridSelectionRange(cell: cell))
                 delegate?.dataGridView(self, didSelectCellAtIndexPath: cell)
             }
         }
@@ -2186,6 +2339,7 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
         }
 
         let session = SwiftGridRangeDragSession(anchor: anchor ?? range.anchor, touch: touch, offset: offset)
+        session.wholeRows = wholeRows
         let displayLink = CADisplayLink(target: self, selector: #selector(SwiftGridView.autoScrollRangeDrag(_:)))
         displayLink.add(to: .main, forMode: .common)
         session.displayLink = displayLink
@@ -2193,7 +2347,7 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
     }
 
     /// Stretches the range to the cell nearest the touch, in the grid's
-    /// coordinates, within the anchor's section.
+    /// coordinates, in any section.
     func dragRange(touch: CGPoint) {
         guard let session = sgRangeDragSession else {
 
@@ -2212,17 +2366,23 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
         let touch = CGPoint(
             x: min(max(session.touch.x + session.offset.dx, area.minX + 0.5), area.maxX - 0.5),
             y: min(max(session.touch.y + session.offset.dy, scrollArea.minY + 0.5), max(scrollArea.maxY - 0.5, scrollArea.minY + 0.5)))
-        let section = session.anchor.sgSection
-
-        guard let itemPath = sgCollectionViewLayout.cellIndexPath(nearest: convert(touch, to: collectionView), inSection: section) else {
+        guard let itemPath = sgCollectionViewLayout.cellIndexPath(nearest: convert(touch, to: collectionView)) else {
 
             return
         }
 
-        let stretched = SwiftGridSelectionRange(anchor: session.anchor, end: convertCVIndexPathToSGIndexPath(itemPath))
+        let cell = convertCVIndexPathToSGIndexPath(itemPath)
+
+        guard
+            let stretched = session.wholeRows
+                ? rangeForRows(from: session.anchor, through: cell) : SwiftGridSelectionRange(anchor: session.anchor, end: cell)
+        else {
+
+            return
+        }
 
         // The same cells with the corners named the other way round is no change.
-        if let range = sgCollectionViewLayout.selectedRange, range.rows == stretched.rows, range.columns == stretched.columns {
+        if let range = sgCollectionViewLayout.selectedRange, range.topLeft == stretched.topLeft, range.bottomRight == stretched.bottomRight {
 
             return
         }
@@ -2260,7 +2420,7 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
         let offset = CGPoint(
             x: autoScrolledOffsetX(speed: Self.autoScrollSpeed(at: session.touch.x, from: area.minX, to: area.maxX), displayLink: displayLink),
             y: autoScrolledOffsetY(
-                speed: Self.autoScrollSpeed(at: session.touch.y, from: area.minY, to: area.maxY), inSection: session.anchor.sgSection,
+                speed: Self.autoScrollSpeed(at: session.touch.y, from: area.minY, to: area.maxY), inSection: nil,
                 area: area, displayLink: displayLink))
 
         guard offset != collectionView.contentOffset else {
@@ -2272,12 +2432,80 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
         stretchRange(session)
     }
 
+    // MARK: - Selecting Rows and Columns
+
+    /// Whether a tap on a cell selects its row: in range mode, with
+    /// ``selectsRowsFromFrozenColumns`` on, for a cell in a frozen column.
+    fileprivate func selectsRowFromFrozenColumn(_ cell: IndexPath) -> Bool {
+
+        return selectionMode == .range && selectsRowsFromFrozenColumns
+            && cell.sgColumn < collectionView(collectionView, numberOfFrozenColumnsForLayout: sgCollectionViewLayout)
+    }
+
+    /**
+     Selects a grid header's column, or a grouped header's columns, through every section, when a tap on it does in
+     range mode, and tells the delegate of the tap as before. Each tap selects; a header doesn't stay selected itself.
+
+     - Returns: Whether the tap was taken as selecting columns.
+     */
+    fileprivate func selectColumns(from reusableView: SwiftGridReusableView, at indexPath: IndexPath) -> Bool {
+        guard selectionMode == .range, selectsColumnsFromHeaders, allowsSelection, dataSource != nil else {
+
+            return false
+        }
+
+        let columns: ClosedRange<Int>
+
+        switch reusableView.elementKind {
+        case SwiftGridElementKindHeader:
+            columns = indexPath.sgColumn...indexPath.sgColumn
+        case SwiftGridElementKindGroupedHeader:
+            let grouping = groupedColumns[indexPath.sgColumn]
+            columns = grouping[0]...max(grouping[1], grouping[0])
+        default:
+            return false
+        }
+
+        reusableView.selected = false
+
+        // A shift-click stretches the range from its anchor's column to the
+        // far side of the tapped columns.
+        let range: SwiftGridSelectionRange?
+
+        if reusableView.sgLastModifierFlags.contains(.shift), let current = sgCollectionViewLayout.selectedRange {
+            let anchorColumn = current.anchor.sgColumn
+            range = columnRange(from: anchorColumn, to: columns.upperBound >= anchorColumn ? columns.upperBound : columns.lowerBound)
+        } else {
+            range = columnRange(from: columns.lowerBound, to: columns.upperBound)
+        }
+
+        changeSelectedRange(to: range)
+
+        if reusableView.elementKind == SwiftGridElementKindGroupedHeader {
+            delegate?.dataGridView(self, didSelectGroupedHeader: groupedColumns[indexPath.sgColumn], at: indexPath.sgColumn)
+        } else {
+            delegate?.dataGridView(self, didSelectHeaderAtIndexPath: indexPath)
+        }
+
+        if let selected = sgCollectionViewLayout.selectedRange {
+            delegate?.dataGridView(self, didFinishSelectingRange: selected)
+            announceSelectedRange(selected)
+        }
+
+        return true
+    }
+
     // MARK: - SwiftGridReusableViewDelegate Methods
 
     /// Internal to SwiftGridView, do not use
     open func swiftGridReusableView(_ reusableView: SwiftGridReusableView, didSelectViewAtIndexPath indexPath: IndexPath) {
         guard !suppressesSelectionForZoom else {
             restoreTrackedSelection(of: reusableView)
+
+            return
+        }
+
+        if selectColumns(from: reusableView, at: indexPath) {
 
             return
         }
@@ -2325,6 +2553,11 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
     open func swiftGridReusableView(_ reusableView: SwiftGridReusableView, didDeselectViewAtIndexPath indexPath: IndexPath) {
         guard !suppressesSelectionForZoom else {
             restoreTrackedSelection(of: reusableView)
+
+            return
+        }
+
+        if selectColumns(from: reusableView, at: indexPath) {
 
             return
         }
@@ -2842,13 +3075,16 @@ open class SwiftGridView: UIView, UICollectionViewDataSource, UICollectionViewDe
         // cell itself.
         guard selectionMode == .cells else {
             let convertedPath = convertCVIndexPathToSGIndexPath(indexPath)
-            let range = SwiftGridSelectionRange(cell: convertedPath)
-            changeSelectedRange(to: range)
+            let tapped = SwiftGridSelectionRange(cell: convertedPath)
+            changeSelectedRange(to: selectsRowFromFrozenColumn(convertedPath) ? rangeForRows(from: convertedPath, through: convertedPath) : tapped)
             delegate?.dataGridView(self, didSelectCellAtIndexPath: convertedPath)
-            delegate?.dataGridView(self, didFinishSelectingRange: range)
-            // A tap in a larger range shrinks it to the one cell: say so, as an
-            // action stretching it would.
-            announceSelectedRange(range)
+
+            if let range = sgCollectionViewLayout.selectedRange {
+                delegate?.dataGridView(self, didFinishSelectingRange: range)
+                // A tap in a larger range shrinks it to the one cell: say so,
+                // as an action stretching it would.
+                announceSelectedRange(range)
+            }
 
             return false
         }
@@ -2936,6 +3172,8 @@ final class SwiftGridRangeDragSession {
     /// middle of its corner cell when the drag began.
     let offset: CGVector
     var displayLink: CADisplayLink?
+    /// Whether the range stays whole rows as it stretches.
+    var wholeRows = false
 
     init(anchor: IndexPath, touch: CGPoint, offset: CGVector) {
         self.anchor = anchor

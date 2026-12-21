@@ -72,6 +72,9 @@ open class SwiftGridReusableView: UICollectionReusableView {
     internal weak var delegate: SwiftGridReusableViewDelegate?
     internal var elementKind: String = ""
     internal var indexPath: IndexPath = IndexPath.init()  // TODO: Is there a better way to handle this?
+    /// The keys held when the last tap on the view ended, such as shift with a
+    /// pointer.
+    internal var sgLastModifierFlags: UIKeyModifierFlags = []
 
     /// Views become highlighted when the user touches them.
     open var highlighted: Bool = false {
@@ -103,6 +106,13 @@ open class SwiftGridReusableView: UICollectionReusableView {
     /// subviews of its own, such as one built in a nib, can read it in an
     /// override of `apply(_:)`, after calling super, and keep its content clear.
     public private(set) var contentInsets: UIEdgeInsets = .zero
+
+    /// For a grid header or grouped header in ``SwiftGridSelectionMode/range``
+    /// mode, whether the selected range covers every cell in its columns, in
+    /// every section. VoiceOver then reads it as selected. The grid doesn't
+    /// change how it looks: read this in an override of `apply(_:)`, after
+    /// calling super, to style it. False for every other view.
+    public private(set) var isInSelectedRange: Bool = false
 
     fileprivate var contentViewLeading: NSLayoutConstraint?
     fileprivate var contentViewTrailing: NSLayoutConstraint?
@@ -219,6 +229,7 @@ open class SwiftGridReusableView: UICollectionReusableView {
     }
 
     override open func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        self.sgLastModifierFlags = event?.modifierFlags ?? []
         self.toggleHighlighted(false)
         self.toggleSelected(!self.selected)
     }
@@ -250,8 +261,10 @@ open class SwiftGridReusableView: UICollectionReusableView {
     open override func apply(_ layoutAttributes: UICollectionViewLayoutAttributes) {
         super.apply(layoutAttributes)
 
-        let insets = (layoutAttributes as? SwiftGridLayoutAttributes)?.contentInsets ?? .zero
+        let gridAttributes = layoutAttributes as? SwiftGridLayoutAttributes
+        let insets = gridAttributes?.contentInsets ?? .zero
         self.contentInsets = insets
+        self.isInSelectedRange = gridAttributes?.isInSelectedRange ?? false
 
         if self.contentViewLeading?.constant != insets.left || self.contentViewTrailing?.constant != insets.right {
             self.contentViewLeading?.constant = insets.left
@@ -268,5 +281,69 @@ open class SwiftGridReusableView: UICollectionReusableView {
         self.indexPath = IndexPath.init()
         self.selected = false
         self.highlighted = false
+    }
+
+    // MARK: - VoiceOver in Range Mode
+
+    /// What the view was told about being an accessibility element, if anything.
+    private var assignedIsAccessibilityElement: Bool?
+
+    /// Whether the view reads as one element because it is a grid header in a
+    /// grid in range mode, rather than because it was told to.
+    private var readsAsOneForRanges: Bool {
+        guard assignedIsAccessibilityElement == nil,
+            self.elementKind == SwiftGridElementKindHeader || self.elementKind == SwiftGridElementKindGroupedHeader
+        else {
+
+            return false
+        }
+
+        return sgEnclosingGridView?.selectionMode == .range
+    }
+
+    /// In ``SwiftGridSelectionMode/range`` mode a grid header reads as one
+    /// element, as cells do, so VoiceOver can say when its columns are
+    /// selected; its label joins what its contents would read. Set this to
+    /// keep the contents separate, or to make the view one element in any mode.
+    open override var isAccessibilityElement: Bool {
+        get {
+
+            return assignedIsAccessibilityElement ?? readsAsOneForRanges
+        }
+        set {
+            assignedIsAccessibilityElement = newValue
+            super.isAccessibilityElement = newValue
+        }
+    }
+
+    open override var accessibilityLabel: String? {
+        get {
+            if let label = super.accessibilityLabel {
+
+                return label
+            }
+
+            guard readsAsOneForRanges else {
+
+                return nil
+            }
+
+            let parts = sgContentAccessibilityText()
+
+            return parts.isEmpty ? nil : parts.joined(separator: ", ")
+        }
+        set {
+            super.accessibilityLabel = newValue
+        }
+    }
+
+    open override var accessibilityTraits: UIAccessibilityTraits {
+        get {
+
+            return isInSelectedRange ? super.accessibilityTraits.union(.selected) : super.accessibilityTraits
+        }
+        set {
+            super.accessibilityTraits = newValue
+        }
     }
 }
