@@ -441,8 +441,8 @@ class SwiftGridLayout: UICollectionViewLayout {
             self.appendItemAttributes(inSection: sectionIndex, rows: rows, in: rect, isPastRect: isPastRect, to: &attributesArray)
 
             // Add the selected range's handles, those whose corner shows
-            if !self.isFindingRangeHandles, let selectedRange, selectedRange.section == sectionIndex {
-                for handle in 0..<2 {
+            if !self.isFindingRangeHandles, let selectedRange {
+                for handle in 0..<2 where (handle == 0 ? selectedRange.topLeft : selectedRange.bottomRight).sgSection == sectionIndex {
                     let layoutAttributes = self.layoutAttributesForRangeHandle(at: IndexPath(item: handle, section: sectionIndex))
 
                     if !layoutAttributes.isHidden, rect.intersects(layoutAttributes.frame) {
@@ -539,12 +539,16 @@ class SwiftGridLayout: UICollectionViewLayout {
 
         attributes.zIndex = self.cellZIndex(row: rowNumber, column: currentColumn, inSection: indexPath.section)
 
-        if let selectedRange, selectedRange.section == indexPath.section, selectedRange.rows.contains(rowNumber),
-            selectedRange.columns.contains(currentColumn)
-        {
+        let cell = IndexPath(forSGRow: rowNumber, atColumn: currentColumn, inSection: indexPath.section)
+
+        if let selectedRange, selectedRange.contains(cell) {
+            // Across sections the border is open where a section ends, and
+            // closes only at the range's first and last rows.
+            let top = selectedRange.topLeft
+            let bottom = selectedRange.bottomRight
             var edges: UIRectEdge = []
-            if rowNumber == selectedRange.rows.lowerBound { edges.insert(.top) }
-            if rowNumber == selectedRange.rows.upperBound { edges.insert(.bottom) }
+            if indexPath.section == top.sgSection, rowNumber == top.sgRow { edges.insert(.top) }
+            if indexPath.section == bottom.sgSection, rowNumber == bottom.sgRow { edges.insert(.bottom) }
             if currentColumn == selectedRange.columns.lowerBound { edges.insert(.left) }
             if currentColumn == selectedRange.columns.upperBound { edges.insert(.right) }
             attributes.selectedRangeEdges = edges
@@ -593,8 +597,7 @@ class SwiftGridLayout: UICollectionViewLayout {
     // MARK - Private Methods
 
     func layoutAttributesForHeaderAtIndexPath(_ indexPath: IndexPath) -> UICollectionViewLayoutAttributes! {
-        let attributes: UICollectionViewLayoutAttributes = UICollectionViewLayoutAttributes(
-            forSupplementaryViewOfKind: SwiftGridElementKindHeader, with: indexPath)
+        let attributes = SwiftGridLayoutAttributes(forSupplementaryViewOfKind: SwiftGridElementKindHeader, with: indexPath)
         let xOffset: CGFloat = self.horizontalOffsetAtIndexPath(indexPath, atColumn: indexPath.item)
         var yOffset: CGFloat = self.gridHeaderOffset
         var viewSize: CGSize = self.supplementaryViewSize(ofKind: SwiftGridElementKindHeader, at: indexPath)
@@ -609,13 +612,13 @@ class SwiftGridLayout: UICollectionViewLayout {
 
         attributes.frame = CGRect(x: xOffset, y: yOffset, width: self.zoomModifiedWidth(viewSize.width), height: viewSize.height)
         attributes.zIndex = Self.zIndex(in: .gridHeadersAndFooters, column: indexPath.item)
+        attributes.isInSelectedRange = self.selectedRangeCoversColumns(indexPath.item...indexPath.item)
 
         return attributes
     }
 
     func layoutAttributesForGroupedHeaderAtIndexPath(_ indexPath: IndexPath) -> UICollectionViewLayoutAttributes! {
-        let attributes: UICollectionViewLayoutAttributes = UICollectionViewLayoutAttributes(
-            forSupplementaryViewOfKind: SwiftGridElementKindGroupedHeader, with: indexPath)
+        let attributes = SwiftGridLayoutAttributes(forSupplementaryViewOfKind: SwiftGridElementKindGroupedHeader, with: indexPath)
         let grouping = self.columnGroupings[indexPath.item]
         let columnOffsets = self.columnOffsets
         let firstColumn = min(max(grouping[0], 0), columnOffsets.count - 1)
@@ -646,6 +649,7 @@ class SwiftGridLayout: UICollectionViewLayout {
 
         attributes.frame = CGRect(x: xOffset, y: yOffset, width: width, height: height)
         attributes.zIndex = Self.zIndex(in: .gridHeadersAndFooters, column: self.columnGroupings[indexPath.item][0])
+        attributes.isInSelectedRange = self.selectedRangeCoversColumns(firstColumn...lastColumn)
 
         return attributes
     }
@@ -1207,6 +1211,65 @@ class SwiftGridLayout: UICollectionViewLayout {
         return IndexPath(item: row * columnCount + column, section: section)
     }
 
+    /**
+     The cell drawn nearest a point in any section: in the section whose rows,
+     with its header and footer, reach the point, or the nearest section with
+     cells, so a point over a section header lands on that section's first row.
+
+     - Parameter point: A point in the collection view's content coordinates.
+     - Returns: The cell's collection view index path, or nil if no section
+       has cells.
+     */
+    func cellIndexPath(nearest point: CGPoint) -> IndexPath? {
+        if let attributes = self.topmostAttributes(at: point), attributes.representedElementCategory == .cell {
+
+            return attributes.indexPath
+        }
+
+        let sectionCount = self.collectionView!.numberOfSections
+        let offsets = self.sectionOffsets
+        let containing = min(max((0..<sectionCount).last { offsets[$0] <= point.y } ?? 0, 0), max(sectionCount - 1, 0))
+        // The section reaching the point, or else the nearest with cells,
+        // looking down first and then up.
+        let candidates = [containing] + (containing + 1..<sectionCount) + (0..<containing).reversed()
+        let section = candidates.first { self.numberOfRowsInSection($0) > 0 && self.numberOfColumns() > 0 }
+
+        return section.flatMap { self.cellIndexPath(nearest: point, inSection: $0) }
+    }
+
+    /// The first and last cells of the grid in Swift Grid index paths, in
+    /// column 0: the first row of the first section with cells, and the last
+    /// row of the last.
+    var firstAndLastRows: (first: IndexPath, last: IndexPath)? {
+        let sectionCount = self.collectionView?.numberOfSections ?? 0
+
+        guard self.numberOfColumns() > 0, let first = (0..<sectionCount).first(where: { self.numberOfRowsInSection($0) > 0 }),
+            let last = (0..<sectionCount).last(where: { self.numberOfRowsInSection($0) > 0 })
+        else {
+
+            return nil
+        }
+
+        return (IndexPath(forSGRow: 0, atColumn: 0, inSection: first), IndexPath(forSGRow: self.numberOfRowsInSection(last) - 1, atColumn: 0, inSection: last))
+    }
+
+    /// Whether the selected range covers every cell in the columns: all their
+    /// rows, in every section.
+    func selectedRangeCoversColumns(_ columns: ClosedRange<Int>) -> Bool {
+        guard let selectedRange, selectedRange.columns.lowerBound <= columns.lowerBound, selectedRange.columns.upperBound >= columns.upperBound,
+            let rows = self.firstAndLastRows
+        else {
+
+            return false
+        }
+
+        let top = selectedRange.topLeft
+        let bottom = selectedRange.bottomRight
+
+        return (top.sgSection, top.sgRow) <= (rows.first.sgSection, rows.first.sgRow)
+            && (bottom.sgSection, bottom.sgRow) >= (rows.last.sgSection, rows.last.sgRow)
+    }
+
     /// The side of a range handle's square, centred on its corner: room for
     /// its dot and shadow.
     var rangeHandleSize: CGFloat {
@@ -1233,7 +1296,7 @@ class SwiftGridLayout: UICollectionViewLayout {
     func layoutAttributesForRangeHandle(at indexPath: IndexPath) -> UICollectionViewLayoutAttributes {
         let attributes = SwiftGridLayoutAttributes(forSupplementaryViewOfKind: SwiftGridElementKindRangeHandle, with: indexPath)
 
-        guard let selectedRange, selectedRange.section == indexPath.section else {
+        guard let selectedRange, (indexPath.item == 0 ? selectedRange.topLeft : selectedRange.bottomRight).sgSection == indexPath.section else {
             attributes.isHidden = true
 
             return attributes

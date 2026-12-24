@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 --- 
 ## [Unreleased]
 
+### Added
+- Ranges can span sections. A `SwiftGridSelectionRange`'s anchor and end may be in different sections: the range covers, in its columns, every row from its top corner's to its bottom corner's, section by section, leaving out the section headers and footers between, where its border stays open. Handles, pointer drags and shift-clicks reach any section, auto-scroll runs over the whole grid, and VoiceOver's Extend Selection Up and Down step into the next section with rows. `sections` and `isSingleCell` join the range, and `topLeft`, `bottomRight` and `contains(_:)` work across sections. The grid counts what needs each section's rows: `numberOfCells(in:)`, `indexPaths(in:)` and `rows(of:inSection:)`. See [ADR 0008](docs/adr/0008-ranges-across-sections-and-headers.md).
+- In range mode a tap on a column header selects its whole column, through every section, and on a grouped header its columns; with a pointer a shift-click stretches the range to them. On by default with `selectsColumnsFromHeaders`. `selectsRowsFromFrozenColumns`, off by default, makes a tap on a frozen cell select its whole row, and a drag or shift-click from it select whole rows. `rangeForColumns(_:)` and `rangeForRows(from:through:)` build those ranges in code.
+- `SwiftGridReusableView.isInSelectedRange` tells a grid header or grouped header that the range covers all of its columns, for the app to style it. In range mode grid headers read to VoiceOver as one element, as cells do, and as selected when their columns are.
+
+### Changed
+- In range mode, a tap on a grid header or grouped header now selects its columns, still reporting the tap to the delegate. Set `selectsColumnsFromHeaders` to `false` to keep the 1.5.0 behaviour.
+
+### Deprecated
+- `SwiftGridSelectionRange`'s `section`, `rows`, `count` and `indexPaths` describe a range within one section. Use `sections` and the grid's `rows(of:inSection:)`, `numberOfCells(in:)` and `indexPaths(in:)`, which handle ranges across sections.
+
 ### Documentation
 - VoiceOver doesn't list a cell's context menu among its actions. The context menu and range selection docs now show how to offer the menu's commands as `accessibilityCustomActions` too, and the UIKit example offers Copy that way.
 

@@ -87,7 +87,7 @@ open class SwiftGridCell: UICollectionViewCell {
     /// The grid the cell is in, if any.
     private var gridView: SwiftGridView? {
 
-        return sequence(first: superview, next: { $0?.superview }).lazy.compactMap { $0 as? SwiftGridView }.first
+        return sgEnclosingGridView
     }
 
     /// Whether the cell reads as one element because the grid is in range
@@ -124,7 +124,7 @@ open class SwiftGridCell: UICollectionViewCell {
                 return nil
             }
 
-            let parts = contentAccessibilityText(in: self)
+            let parts = sgContentAccessibilityText()
 
             return parts.isEmpty ? nil : parts.joined(separator: ", ")
         }
@@ -151,25 +151,6 @@ open class SwiftGridCell: UICollectionViewCell {
         }
     }
 
-    /// The labels and values of the elements in a view, in order, as VoiceOver
-    /// would read them one by one.
-    private func contentAccessibilityText(in view: UIView) -> [String] {
-
-        return view.subviews.flatMap { subview -> [String] in
-            guard !subview.isHidden, subview.alpha > 0 else {
-
-                return []
-            }
-
-            guard subview.isAccessibilityElement else {
-
-                return contentAccessibilityText(in: subview)
-            }
-
-            return [subview.accessibilityLabel, subview.accessibilityValue].compactMap { $0 }.filter { !$0.isEmpty }
-        }
-    }
-
     open override var accessibilityTraits: UIAccessibilityTraits {
         get {
 
@@ -193,6 +174,33 @@ open class SwiftGridCell: UICollectionViewCell {
 
 /// A cell's share of the selected range: a tint, and a border on the edges
 /// that lie on the range's border.
+extension UIView {
+    /// The labels and values of the elements in the view, in order, as
+    /// VoiceOver would read them one by one.
+    func sgContentAccessibilityText() -> [String] {
+
+        return subviews.flatMap { subview -> [String] in
+            guard !subview.isHidden, subview.alpha > 0 else {
+
+                return []
+            }
+
+            guard subview.isAccessibilityElement else {
+
+                return subview.sgContentAccessibilityText()
+            }
+
+            return [subview.accessibilityLabel, subview.accessibilityValue].compactMap { $0 }.filter { !$0.isEmpty }
+        }
+    }
+
+    /// The grid the view is in, if any.
+    var sgEnclosingGridView: SwiftGridView? {
+
+        return sequence(first: superview, next: { $0?.superview }).lazy.compactMap { $0 as? SwiftGridView }.first
+    }
+}
+
 final class SwiftGridRangeView: UIView {
     var style = SwiftGridSelectionStyle() {
         didSet {

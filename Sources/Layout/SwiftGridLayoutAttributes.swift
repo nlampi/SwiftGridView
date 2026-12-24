@@ -43,19 +43,25 @@ final class SwiftGridLayoutAttributes: UICollectionViewLayoutAttributes {
     /// range or a handle.
     nonisolated(unsafe) var selectedRangeStyle: SwiftGridSelectionStyle?
 
+    /// For a grid header or grouped header, whether the selected range covers
+    /// every cell in its columns.
+    nonisolated(unsafe) var isInSelectedRange = false
+
     override func copy(with zone: NSZone? = nil) -> Any {
         let copy = super.copy(with: zone)
 
         (copy as? SwiftGridLayoutAttributes)?.contentInsets = self.contentInsets
         (copy as? SwiftGridLayoutAttributes)?.selectedRangeEdges = self.selectedRangeEdges
         (copy as? SwiftGridLayoutAttributes)?.selectedRangeStyle = self.selectedRangeStyle
+        (copy as? SwiftGridLayoutAttributes)?.isInSelectedRange = self.isInSelectedRange
 
         return copy
     }
 
     override func isEqual(_ object: Any?) -> Bool {
         guard let other = object as? SwiftGridLayoutAttributes, other.contentInsets == self.contentInsets,
-            other.selectedRangeEdges == self.selectedRangeEdges, other.selectedRangeStyle == self.selectedRangeStyle
+            other.selectedRangeEdges == self.selectedRangeEdges, other.selectedRangeStyle == self.selectedRangeStyle,
+            other.isInSelectedRange == self.isInSelectedRange
         else {
 
             return false

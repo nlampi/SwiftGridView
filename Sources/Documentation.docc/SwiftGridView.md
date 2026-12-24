@@ -85,7 +85,11 @@ Turn on ``SwiftGridView/SwiftGridView/isReorderingRows`` and a touch and hold on
 
 ### Selecting a Range
 
-Set ``SwiftGridView/SwiftGridView/selectionMode`` to ``SwiftGridSelectionMode/range`` and a tap selects a cell with a handle at its top-left and bottom-right corners; dragging a handle stretches the selection into a range of cells within the section, and the grid scrolls when the handle nears an edge. With a pointer on iPad, a click and drag selects a range and a shift-click stretches it. The range is the selection, reported by ``SwiftGridView/SwiftGridView/selectedRange``, and each cell in it draws its share above its content in the grid's tint. A cell that overrides `apply(_:)` must call `super` for it to show. ``SwiftGridView/SwiftGridView/selectedRangeStyle`` sets the range's fill and border and the handles' colors and size; by default they follow the grid's `tintColor`.
+Set ``SwiftGridView/SwiftGridView/selectionMode`` to ``SwiftGridSelectionMode/range`` and a tap selects a cell with a handle at its top-left and bottom-right corners; dragging a handle stretches the selection into a range of cells, across sections if need be, and the grid scrolls when the handle nears an edge. With a pointer on iPad, a click and drag selects a range and a shift-click stretches it. The range is the selection, reported by ``SwiftGridView/SwiftGridView/selectedRange``, and each cell in it draws its share above its content in the grid's tint. A cell that overrides `apply(_:)` must call `super` for it to show. ``SwiftGridView/SwiftGridView/selectedRangeStyle`` sets the range's fill and border and the handles' colors and size; by default they follow the grid's `tintColor`.
+
+A range spanning sections covers, in its columns, every row from its top corner's row to its bottom corner's, section by section; section headers and footers between aren't part of it. Only the grid knows how many rows that is, so ask it with ``SwiftGridView/SwiftGridView/numberOfCells(in:)``, ``SwiftGridView/SwiftGridView/indexPaths(in:)`` and ``SwiftGridView/SwiftGridView/rows(of:inSection:)``.
+
+A tap on a column header selects the whole column through every section, and on a grouped header its columns; with a pointer, a shift-click on a header stretches the range to its columns. ``SwiftGridView/SwiftGridView/selectsColumnsFromHeaders`` turns that off. With ``SwiftGridView/SwiftGridView/selectsRowsFromFrozenColumns`` on, a tap on a cell in a frozen column selects its whole row, and a drag or shift-click from there selects whole rows. A header whose columns are all selected has ``SwiftGridReusableView/isInSelectedRange`` set, for the app to style it, and VoiceOver reads it as selected. ``SwiftGridView/SwiftGridView/rangeForColumns(_:)`` and ``SwiftGridView/SwiftGridView/rangeForRows(from:through:)`` make the same ranges in code.
 
 Once the user lets go, ``SwiftGridViewDelegate/dataGridView(_:didFinishSelectingRange:)`` is the moment to offer actions: anchor an edit menu on ``SwiftGridView/SwiftGridView/rectForSelectedRange()``. A context menu on a cell in the range is a menu for the range: read ``SwiftGridView/SwiftGridView/selectedRange`` in ``SwiftGridViewDelegate/dataGridView(_:contextMenuConfigurationForCellAt:point:)``, and the grid lifts the whole visible range in the preview.
 
@@ -114,6 +118,14 @@ With VoiceOver, each cell reads as one element in range mode, joining what its c
 - ``SwiftGridView/SwiftGridView/selectedRangeStyle``
 - ``SwiftGridSelectionStyle``
 - ``SwiftGridCell/isInSelectedRange``
+- ``SwiftGridReusableView/isInSelectedRange``
+- ``SwiftGridView/SwiftGridView/selectsColumnsFromHeaders``
+- ``SwiftGridView/SwiftGridView/selectsRowsFromFrozenColumns``
+- ``SwiftGridView/SwiftGridView/rangeForColumns(_:)``
+- ``SwiftGridView/SwiftGridView/rangeForRows(from:through:)``
+- ``SwiftGridView/SwiftGridView/numberOfCells(in:)``
+- ``SwiftGridView/SwiftGridView/indexPaths(in:)``
+- ``SwiftGridView/SwiftGridView/rows(of:inSection:)``
 
 ### Cells and Reusable Views
 
